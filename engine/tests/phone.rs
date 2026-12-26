@@ -1,0 +1,426 @@
+//! Drives the real engine program against a pretend phone, the way the Mac app does.
+use serde_json::{Value, json};
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant, UNIX_EPOCH};
+
+struct Rig {
+    child: Child,
+    stdin: ChildStdin,
+    events: Receiver<Value>,
+    device: String,
+    storage: u64,
+    next: u64,
+    phone: tempfile::TempDir,
+    mac: tempfile::TempDir,
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Rig {
+    fn new(fill: impl FnOnce(&Path)) -> Self {
+        Self::with(fill, None)
+    }
+
+    fn with(fill: impl FnOnce(&Path), unreadable: Option<&str>) -> Self {
+        let (phone, mac) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        fill(phone.path());
+        let mut command = Command::new(env!("CARGO_BIN_EXE_mtp-engine"));
+        command.env("MTP_PRETEND_PHONE", phone.path()).stdin(Stdio::piped()).stdout(Stdio::piped());
+        if let Some(name) = unreadable {
+            command.env("MTP_PRETEND_UNREADABLE", name);
+        }
+        let mut child = command.spawn().unwrap();
+        let (tx, events) = channel();
+        let out = child.stdout.take().unwrap();
+        std::thread::spawn(move || {
+            for line in BufReader::new(out).lines().map_while(Result::ok) {
+                let _ = tx.send(serde_json::from_str(&line).unwrap());
+            }
+        });
+        let stdin = child.stdin.take().unwrap();
+        let mut rig = Rig { child, stdin, events, device: String::new(), storage: 0, next: 0, phone, mac };
+        loop {
+            let event = rig.event();
+            let ready = event["devices"]
+                .as_array()
+                .and_then(|d| d.iter().find(|d| d["state"] == "ready" && d["name"] == "Pixel 9 Pro").cloned());
+            if let Some(d) = ready {
+                rig.device = d["id"].as_str().unwrap().into();
+                rig.storage = d["storages"][0]["id"].as_u64().unwrap();
+                return rig;
+            }
+        }
+    }
+
+    fn event(&self) -> Value {
+        self.events.recv_timeout(Duration::from_secs(20)).expect("the engine went quiet")
+    }
+
+    fn ask(&mut self, mut request: Value) -> u64 {
+        self.next += 1;
+        request["id"] = json!(self.next);
+        request["device"] = json!(self.device);
+        request["storage"] = json!(self.storage);
+        writeln!(self.stdin, "{request}").unwrap();
+        self.next
+    }
+
+    fn answer(&self, id: u64) -> (Value, Vec<Value>) {
+        let mut before = Vec::new();
+        loop {
+            let event = self.event();
+            if event["id"] == id && (event["type"] == "done" || event["type"] == "error") {
+                return (event, before);
+            }
+            before.push(event);
+        }
+    }
+
+    fn done(&mut self, request: Value) -> Value {
+        let id = self.ask(request);
+        let (answer, _) = self.answer(id);
+        assert_eq!(answer["type"], "done", "{answer}");
+        answer["result"].clone()
+    }
+
+    fn list(&mut self, parent: Option<u64>) -> Vec<Value> {
+        let id = self.ask(json!({"cmd": "list", "parent": parent}));
+        let (answer, events) = self.answer(id);
+        assert_eq!(answer["type"], "done", "{answer}");
+        events
+            .iter()
+            .filter(|e| e["id"] == id && e["type"] == "items")
+            .flat_map(|e| e["items"].as_array().unwrap().clone())
+            .collect()
+    }
+
+    fn find(&mut self, name: &str) -> u64 {
+        let items = self.list(None);
+        items.iter().find(|i| i["name"] == name).unwrap_or_else(|| panic!("no {name}"))["id"].as_u64().unwrap()
+    }
+
+    fn wait_for_progress(&self, id: u64) {
+        while { let e = self.event(); !(e["id"] == id && e["type"] == "progress" && e["bytes"].as_u64() > Some(0)) } {}
+    }
+}
+
+fn tree(dir: &Path) -> Vec<String> {
+    fn walk(at: &Path, base: &Path, out: &mut Vec<String>) {
+        for e in fs::read_dir(at).unwrap().flatten() {
+            out.push(e.path().strip_prefix(base).unwrap().to_string_lossy().into_owned());
+            if e.path().is_dir() {
+                walk(&e.path(), base, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out);
+    out.sort();
+    out
+}
+
+fn sparse(path: PathBuf, size: u64) {
+    let mut f = fs::File::create(path).unwrap();
+    f.write_all(b"start").unwrap();
+    f.set_len(size).unwrap();
+}
+
+#[test]
+fn shows_every_file() {
+    let mut rig = Rig::new(|p| {
+        for i in 0..3000 {
+            fs::write(p.join(format!("IMG_{i:04}.jpg")), b"x").unwrap();
+        }
+        for name in [".hidden", "日本語 🎉.txt", "no extension", "weird.xyz123"] {
+            fs::write(p.join(name), b"x").unwrap();
+        }
+        fs::create_dir(p.join("DCIM")).unwrap();
+    });
+    let items = rig.list(None);
+    assert_eq!(items.len(), 3005);
+    for name in [".hidden", "日本語 🎉.txt", "no extension", "weird.xyz123", "DCIM"] {
+        assert!(items.iter().any(|i| i["name"] == name), "{name} is missing");
+    }
+}
+
+#[test]
+fn says_when_the_phone_hides_something() {
+    let fill = |p: &Path| {
+        fs::write(p.join("good.jpg"), b"x").unwrap();
+        fs::write(p.join("bad.jpg"), b"x").unwrap();
+    };
+    let mut rig = Rig::with(fill, Some("bad.jpg"));
+    let id = rig.ask(json!({"cmd": "list"}));
+    let (answer, events) = rig.answer(id);
+    assert_eq!(answer["result"]["skipped"], 1, "{answer}");
+    let shown: usize = events.iter().filter_map(|e| e["items"].as_array()).map(Vec::len).sum();
+    assert_eq!(shown, 1);
+}
+
+#[test]
+fn copies_folders_to_the_mac_and_keeps_both() {
+    let photo: Vec<u8> = (0..3_000_000u32).map(|i| (i * 7) as u8).collect();
+    let when = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let mut rig = Rig::new(|p| {
+        fs::create_dir_all(p.join("Trip/Day 1/empty")).unwrap();
+        fs::write(p.join("Trip/Day 1/a.jpg"), &photo).unwrap();
+        fs::write(p.join("Trip/zero.txt"), b"").unwrap();
+        fs::write(p.join("note.txt"), b"from phone").unwrap();
+        fs::File::options().write(true).open(p.join("note.txt")).unwrap().set_modified(when).unwrap();
+    });
+    let dest = rig.mac.path().to_path_buf();
+    fs::write(dest.join("note.txt"), b"already here").unwrap();
+    let ids = json!([{"id": rig.find("Trip")}, {"id": rig.find("note.txt")}, {"id": rig.find("note.txt"), "name": "Chosen.txt"}]);
+    let result = rig.done(json!({"cmd": "get", "items": ids, "dest": dest}));
+    assert_eq!((&result["copied"], &result["failed"]), (&json!(4), &json!([])));
+    assert_eq!(fs::read(dest.join("Trip/Day 1/a.jpg")).unwrap(), photo);
+    assert_eq!(fs::read(dest.join("note.txt")).unwrap(), b"already here");
+    assert_eq!(fs::read(dest.join("note 2.txt")).unwrap(), b"from phone");
+    assert_eq!(fs::metadata(dest.join("note 2.txt")).unwrap().modified().unwrap(), when, "the date survives");
+    assert_eq!(
+        tree(&dest),
+        ["Chosen.txt", "Trip", "Trip/Day 1", "Trip/Day 1/a.jpg", "Trip/Day 1/empty", "Trip/zero.txt", "note 2.txt", "note.txt"]
+    );
+}
+
+#[test]
+fn copies_folders_to_the_phone_and_keeps_both() {
+    let mut rig = Rig::new(|p| fs::write(p.join("NOTE.txt"), b"on phone").unwrap());
+    let mac = rig.mac.path().to_path_buf();
+    let movie: Vec<u8> = (0..5_000_000u32).map(|i| (i / 3) as u8).collect();
+    fs::create_dir_all(mac.join("Album/Inner")).unwrap();
+    fs::write(mac.join("Album/Inner/movie.mp4"), &movie).unwrap();
+    fs::write(mac.join("Album/.DS_Store"), b"x").unwrap();
+    fs::write(mac.join("Album/10:42.png"), b"shot").unwrap();
+    fs::write(mac.join("Album/empty.txt"), b"").unwrap();
+    fs::write(mac.join("note.txt"), b"from mac").unwrap();
+    std::os::unix::fs::symlink("/etc/hosts", mac.join("link")).unwrap();
+    let paths = [mac.join("Album"), mac.join("note.txt"), mac.join("link")];
+    let result = rig.done(json!({"cmd": "put", "paths": paths}));
+    assert_eq!(result["copied"], 4, "{result}");
+    assert_eq!(result["failed"][0]["name"], "link");
+    let phone = rig.phone.path();
+    assert_eq!(fs::read(phone.join("Album/Inner/movie.mp4")).unwrap(), movie);
+    assert_eq!(fs::read(phone.join("NOTE.txt")).unwrap(), b"on phone");
+    assert_eq!(fs::read(phone.join("note 2.txt")).unwrap(), b"from mac");
+    assert_eq!(
+        tree(phone),
+        ["Album", "Album/10_42.png", "Album/Inner", "Album/Inner/movie.mp4", "Album/empty.txt", "NOTE.txt", "note 2.txt"]
+    );
+}
+
+#[test]
+fn cancelling_a_copy_to_the_mac_leaves_nothing_and_browsing_still_works() {
+    let mut rig = Rig::new(|p| {
+        sparse(p.join("big.mov"), 6 << 30);
+        fs::write(p.join("small.txt"), b"x").unwrap();
+    });
+    let big = rig.find("big.mov");
+    let dest = rig.mac.path().to_path_buf();
+    let get = rig.ask(json!({"cmd": "get", "items": [{"id": big}], "dest": dest}));
+    rig.wait_for_progress(get);
+
+    for _ in 0..3 {
+        let start = Instant::now();
+        assert_eq!(rig.list(None).len(), 2, "browsing during a copy");
+        println!("browsing waited {:?}", start.elapsed());
+        assert!(start.elapsed() < Duration::from_secs(4), "browsing waited {:?}", start.elapsed());
+    }
+
+    let start = Instant::now();
+    writeln!(rig.stdin, "{}", json!({"cancel": get})).unwrap();
+    let (answer, _) = rig.answer(get);
+    assert_eq!(answer["cancelled"], true, "{answer}");
+    assert!(start.elapsed() < Duration::from_secs(6), "cancel took {:?}", start.elapsed());
+    assert_eq!(tree(&dest), Vec::<String>::new());
+    assert_eq!(rig.list(None).len(), 2, "the phone still works");
+}
+
+#[test]
+fn cancelling_a_copy_to_the_phone_leaves_nothing() {
+    let mut rig = Rig::new(|_| {});
+    let file = rig.mac.path().join("big.mov");
+    sparse(file.clone(), 6 << 30);
+    let put = rig.ask(json!({"cmd": "put", "paths": [file]}));
+    rig.wait_for_progress(put);
+    let start = Instant::now();
+    assert_eq!(rig.list(None).len(), 1, "browsing during a copy");
+    println!("browsing waited {:?}", start.elapsed());
+    assert!(start.elapsed() < Duration::from_secs(4), "browsing waited {:?}", start.elapsed());
+    writeln!(rig.stdin, "{}", json!({"cancel": put})).unwrap();
+    let (answer, _) = rig.answer(put);
+    assert_eq!(answer["cancelled"], true, "{answer}");
+    assert_eq!(rig.list(None).len(), 0);
+    assert_eq!(tree(rig.phone.path()), Vec::<String>::new());
+}
+
+#[test]
+fn files_over_4_gb_reach_the_mac_whole() {
+    let size = (4u64 << 30) + 12_345;
+    let mut rig = Rig::new(|p| sparse(p.join("huge.mkv"), size));
+    let id = rig.find("huge.mkv");
+    assert_eq!(rig.list(None)[0]["size"], size);
+    let dest = rig.mac.path().to_path_buf();
+    let result = rig.done(json!({"cmd": "get", "items": [{"id": id}], "dest": dest}));
+    assert_eq!(result["copied"], 1, "{result}");
+    assert_eq!(fs::metadata(dest.join("huge.mkv")).unwrap().len(), size);
+}
+
+#[test]
+fn makes_renames_and_deletes() {
+    let mut rig = Rig::new(|p| {
+        fs::create_dir(p.join("New Folder")).unwrap();
+        fs::write(p.join("a.txt"), b"a").unwrap();
+        fs::write(p.join("b.txt"), b"b").unwrap();
+    });
+    let made = rig.done(json!({"cmd": "mkdir", "name": "New Folder"}));
+    assert_eq!(made["name"], "New Folder 2");
+    let a = rig.find("a.txt");
+    let id = rig.ask(json!({"cmd": "rename", "item": a, "name": "B.TXT"}));
+    assert_eq!(rig.answer(id).0["type"], "error", "a rename must not land on another file");
+    rig.done(json!({"cmd": "rename", "item": a, "name": "c.txt"}));
+    let gone = [rig.find("New Folder"), rig.find("b.txt")];
+    rig.done(json!({"cmd": "delete", "items": gone}));
+    assert_eq!(tree(rig.phone.path()), ["New Folder 2", "c.txt"]);
+    assert_eq!(fs::read(rig.phone.path().join("c.txt")).unwrap(), b"a");
+}
+
+#[test]
+fn finds_photos_wherever_they_are_and_makes_previews() {
+    let mut rig = Rig::new(|p| {
+        for dir in ["DCIM/Camera", "DCIM/.thumbnails", "Pictures/Instagram", "Android/media/chat/Media/Chat Stickers", "Music"] {
+            fs::create_dir_all(p.join(dir)).unwrap();
+        }
+        for file in ["DCIM/Camera/a.jpg", "Pictures/Instagram/b.png", "Android/media/chat/Media/c.jpg"] {
+            fs::write(p.join(file), b"picture").unwrap();
+        }
+        fs::write(p.join("DCIM/.thumbnails/hidden.jpg"), b"x").unwrap();
+        fs::write(p.join("Music/song.mp3"), b"x").unwrap();
+        fs::write(p.join("Android/media/chat/Media/Chat Stickers/s.webp"), b"x").unwrap();
+    });
+    let id = rig.ask(json!({"cmd": "gather", "roots": ["dcim", "Pictures", "Missing/Folder", "Android/media/chat/Media"]}));
+    let (answer, events) = rig.answer(id);
+    assert_eq!(answer["type"], "done", "{answer}");
+    let found: Vec<Value> = events
+        .iter()
+        .filter(|e| e["id"] == id)
+        .flat_map(|e| e["items"].as_array().unwrap().clone())
+        .collect();
+    let from: Vec<_> = events.iter().filter(|e| e["id"] == id).map(|e| e["folder"].as_str().unwrap()).collect();
+    assert!(from.contains(&"Pictures/Instagram") && from.contains(&"dcim/Camera"), "{from:?}");
+    let mut names: Vec<_> = found.iter().map(|i| i["name"].as_str().unwrap()).collect();
+    names.sort();
+    assert_eq!(names, ["a.jpg", "b.png", "c.jpg"]);
+    let dest = rig.mac.path().join("preview");
+    rig.done(json!({"cmd": "thumb", "item": found[0]["id"], "dest": dest}));
+    assert!(fs::metadata(&dest).unwrap().len() > 0);
+}
+
+#[test]
+fn previews_a_long_video_without_reading_it_all() {
+    let size = 2u64 << 30;
+    let index: Vec<u8> = [&(5_000_008u32.to_be_bytes())[..], b"moov", &vec![7u8; 5_000_000]].concat();
+    let at = size - index.len() as u64;
+    let mut rig = Rig::new(|p| {
+        let path = p.join("film.mp4");
+        sparse(path.clone(), size);
+        let f = fs::File::options().write(true).open(path).unwrap();
+        use std::os::unix::fs::FileExt;
+        f.write_all_at(b"\0\0\0\x20ftyp", 0).unwrap();
+        f.write_all_at(&((at - 32) as u32).to_be_bytes(), 32).unwrap();
+        f.write_all_at(b"mdatfirst frame", 36).unwrap();
+        f.write_all_at(&index, at).unwrap();
+    });
+    let film = rig.find("film.mp4");
+    let dest = rig.mac.path().join("preview");
+    let result = rig.done(json!({"cmd": "thumb", "item": film, "dest": dest}));
+    assert_eq!(result["video"], true);
+    use std::os::unix::fs::{FileExt, MetadataExt};
+    let (f, mut end, mut start) = (fs::File::open(&dest).unwrap(), vec![0; index.len()], [0; 15]);
+    f.read_exact_at(&mut end, at).unwrap();
+    f.read_exact_at(&mut start, 36).unwrap();
+    assert_eq!((end == index, &start), (true, b"mdatfirst frame"));
+    let meta = f.metadata().unwrap();
+    assert!(meta.len() == size && meta.blocks() * 512 < 40 << 20, "only the needed parts are stored");
+}
+
+#[test]
+fn backs_up_into_folders_and_reports_each_file() {
+    let mut rig = Rig::new(|p| {
+        fs::create_dir_all(p.join("Pics/In")).unwrap();
+        fs::write(p.join("a.jpg"), b"first").unwrap();
+        fs::write(p.join("Pics/In/b.jpg"), b"second").unwrap();
+    });
+    // As if the phone had renumbered b.jpg since it was listed.
+    let (a, b) = (rig.find("a.jpg"), 888_888);
+    let dest = rig.mac.path().join("Backup/Pixel");
+    let pick = |id: u64, name: &str, size: u64, to: &str| json!({"id": id, "to": to, "known": {"name": name, "size": size, "modified": 1_700_000_000, "path": "Pics/In"}});
+    let id = rig.ask(json!({"cmd": "get", "dest": dest, "items": [pick(a, "a.jpg", 5, "2026-11"), pick(b, "b.jpg", 6, "2026-12"), pick(999_999, "gone.jpg", 5, "2026-12")]}));
+    let (answer, events) = rig.answer(id);
+    assert_eq!((&answer["result"]["copied"], answer["result"]["failed"].as_array().unwrap().len()), (&json!(2), 1), "{answer}");
+    let saved: Vec<_> = events.iter().filter(|e| e["type"] == "saved").map(|e| e["item"].as_u64().unwrap()).collect();
+    assert_eq!(saved, [a, b], "only files that really arrived");
+    assert_eq!(tree(&dest), ["2026-11", "2026-11/a.jpg", "2026-12", "2026-12/b.jpg"]);
+    assert_eq!(fs::read(dest.join("2026-12/b.jpg")).unwrap(), b"second");
+    assert_eq!(fs::metadata(dest.join("2026-11/a.jpg")).unwrap().modified().unwrap(), UNIX_EPOCH + Duration::from_secs(1_700_000_000));
+}
+
+#[test]
+fn a_changing_phone_never_passes_for_an_empty_one() {
+    use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
+    const STOP: u64 = 0;
+    let mut rig = Rig::new(|p| {
+        for dir in ["DCIM/Camera", "DCIM/Busy"] {
+            fs::create_dir_all(p.join(dir)).unwrap();
+            for i in 0..150 {
+                fs::write(p.join(format!("{dir}/keep{i}.jpg")), b"x").unwrap();
+            }
+        }
+    });
+    let (busy, pause) = (rig.phone.path().join("DCIM/Busy"), Arc::new(AtomicU64::new(1)));
+    let pace = pause.clone();
+    let churn = std::thread::spawn(move || {
+        for i in 0.. {
+            let path = busy.join(format!("tmp{}.jpg", i % 40));
+            let _ = fs::remove_file(&path);
+            let _ = fs::write(&path, b"y");
+            match pace.load(Ordering::Relaxed) {
+                STOP => break,
+                wait => std::thread::sleep(Duration::from_millis(wait)),
+            }
+        }
+    });
+    let mut whole = 0;
+    // First far busier than any phone, where honesty is all that's asked. Then busy but believable.
+    for search in 0..40 {
+        if search == 8 {
+            pause.store(250, Ordering::Relaxed);
+            whole = 0;
+        }
+        let id = rig.ask(json!({"cmd": "gather", "roots": ["DCIM"]}));
+        let (answer, events) = rig.answer(id);
+        assert_eq!(answer["type"], "done", "{answer}");
+        let kept = events
+            .iter()
+            .filter(|e| e["id"] == id && e["type"] == "items")
+            .flat_map(|e| e["items"].as_array().unwrap())
+            .filter(|i| i["name"].as_str().unwrap().starts_with("keep"))
+            .count();
+        if answer["result"]["missed"] == false {
+            assert_eq!(kept, 300, "photos went missing without a word");
+            whole += 1;
+        }
+    }
+    pause.store(STOP, Ordering::Relaxed);
+    churn.join().unwrap();
+    assert!(whole >= 26, "only {whole} of 32 searches finished");
+}
