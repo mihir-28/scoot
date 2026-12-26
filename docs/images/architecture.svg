@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1046" role="img" aria-label="Scoot's system design. The phone's MTP responder talks over USB to mtp-engine, a separate Rust process with a scanner, a session hub, file operations, and name and date handling. It exchanges JSON lines with the app's engine client. The phone's Quick Share talks over Wi-Fi to the app's receiver, sender and secure channel on a network queue. On the main thread, the engine client and Wireless feed Browser, which drives Backup and everything you see. Files are written to a hidden partial file, then renamed into Finder, Downloads or the backup folder."><style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;fill:#1d1d1f}
+.bg{fill:#f4f4f7}.frame{fill:#fff;stroke-width:2}.frame.n{stroke:#c9c9d1}.frame.usb{stroke:#2f86f6}.frame.ui{stroke:#e23f73}.box{fill:#f6f6f9;stroke:#dcdce3;stroke-width:1.2}
+.kusb,.cusb{fill:#1f74e8}.kwifi,.cwifi{fill:#7446ee}.kui{fill:#dd3a6e}.kn,.cboth{fill:#5f5f68}.num{font-size:15px;font-weight:700;fill:#fff}
+.ftitle{font-size:20px;font-weight:750}.fsub{font-size:15px;fill:#5b5b62}.lane{font-size:14px;font-weight:600;fill:#5b5b62}.title{font-size:17px;font-weight:700}.txt{font-size:15px;fill:#3a3a40}.file{font-size:12.5px;fill:#6b6b73;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.line{fill:none;stroke-width:3.4;stroke-linecap:round}.line.usb{stroke:#2f86f6}.line.wifi{stroke:#7d52f4}.line.ui{stroke:#e23f73}.line.n{stroke:#8b8b94}.thin{stroke:#b9b9c2;stroke-width:3;stroke-linecap:round}
+.lab{fill:#f4f4f7}.ltitle{font-size:15px;font-weight:700}.lsub{font-size:13.5px;fill:#5b5b62}.tusb{fill:#2f86f6}.twifi{fill:#7d52f4}.tui{fill:#e23f73}.tn{fill:#8b8b94}
+@media (prefers-color-scheme:dark){text{fill:#f5f5f7}.bg,.lab{fill:#141416}.frame{fill:#1e1e21}.frame.n{stroke:#4a4a52}.box{fill:#29292d;stroke:#3f3f46}.fsub,.lane,.lsub{fill:#b4b4bc}.txt{fill:#d8d8de}.file{fill:#9d9da6}.num{fill:#fff}.thin{stroke:#5a5a63}}</style><defs><marker id="eusb" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.6" markerHeight="4.6" orient="auto"><path d="M0 0 L10 5 L0 10 Z" class="tusb"/></marker><marker id="susb" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="4.6" markerHeight="4.6" orient="auto"><path d="M10 0 L0 5 L10 10 Z" class="tusb"/></marker><marker id="ewifi" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.6" markerHeight="4.6" orient="auto"><path d="M0 0 L10 5 L0 10 Z" class="twifi"/></marker><marker id="swifi" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="4.6" markerHeight="4.6" orient="auto"><path d="M10 0 L0 5 L10 10 Z" class="twifi"/></marker><marker id="eui" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.6" markerHeight="4.6" orient="auto"><path d="M0 0 L10 5 L0 10 Z" class="tui"/></marker><marker id="sui" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="4.6" markerHeight="4.6" orient="auto"><path d="M10 0 L0 5 L10 10 Z" class="tui"/></marker><marker id="en" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.6" markerHeight="4.6" orient="auto"><path d="M0 0 L10 5 L0 10 Z" class="tn"/></marker><marker id="sn" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="4.6" markerHeight="4.6" orient="auto"><path d="M10 0 L0 5 L10 10 Z" class="tn"/></marker></defs><rect width="1200" height="1046" rx="30" class="bg"/><rect x="30" y="26" width="1140" height="126" rx="24" class="frame n"/>
+<text x="52" y="59" class="ftitle" text-anchor="start">Android phone</text>
+<text x="1148" y="59" class="fsub" text-anchor="end">nothing to install</text>
+<rect x="52" y="72" width="430" height="64" rx="14" class="box"/><rect x="52" y="86" width="5" height="36" rx="2.5" class="kusb"/>
+<text x="72" y="101" class="title" text-anchor="start">MTP responder</text>
+<text x="72" y="125" class="txt" text-anchor="start">Built into Android. Answers file requests over USB.</text>
+<rect x="612" y="72" width="536" height="64" rx="14" class="box"/><rect x="612" y="86" width="5" height="36" rx="2.5" class="kwifi"/>
+<text x="632" y="101" class="title" text-anchor="start">Quick Share</text>
+<text x="632" y="125" class="txt" text-anchor="start">Built into Google Play services. Sends and receives over Wi-Fi.</text>
+<path d="M266 140 V230" class="line usb" marker-end="url(#eusb)" marker-start="url(#susb)"/>
+<rect x="160.0" y="163" width="212" height="46" rx="13" class="lab"/>
+<text x="266" y="183" class="ltitle" text-anchor="middle">USB</text>
+<text x="266" y="201" class="lsub" text-anchor="middle">MTP requests and file data</text>
+<path d="M880 140 V230" class="line wifi" marker-end="url(#ewifi)" marker-start="url(#swifi)"/>
+<rect x="734.0" y="163" width="292" height="46" rx="13" class="lab"/>
+<text x="880" y="183" class="ltitle" text-anchor="middle">Wi-Fi</text>
+<text x="880" y="201" class="lsub" text-anchor="middle">found with Bonjour, then encrypted TCP</text>
+<rect x="30" y="234" width="474" height="566" rx="24" class="frame usb"/>
+<text x="52" y="267" class="ftitle" text-anchor="start">mtp-engine</text>
+<text x="482" y="267" class="fsub" text-anchor="end">separate process, Rust</text>
+<rect x="52" y="290" width="430" height="106" rx="14" class="box"/><rect x="52" y="304" width="5" height="78" rx="2.5" class="kusb"/>
+<circle cx="460" cy="313" r="13" class="cusb"/>
+<text x="460" y="318.5" class="num" text-anchor="middle">1</text>
+<text x="72" y="319" class="title" text-anchor="start">Scanner</text>
+<text x="72" y="343" class="txt" text-anchor="start">Looks at the USB ports every 1.5 seconds. Tells a</text>
+<text x="72" y="364" class="txt" text-anchor="start">phone that shares files from one that only charges.</text>
+<text x="72" y="384" class="file" text-anchor="start">usb.rs</text>
+<rect x="52" y="412" width="430" height="106" rx="14" class="box"/><rect x="52" y="426" width="5" height="78" rx="2.5" class="kusb"/>
+<circle cx="460" cy="435" r="13" class="cusb"/>
+<text x="460" y="440.5" class="num" text-anchor="middle">2</text>
+<text x="72" y="441" class="title" text-anchor="start">Session hub</text>
+<text x="72" y="465" class="txt" text-anchor="start">Keeps one MTP session per phone. If it goes silent</text>
+<text x="72" y="486" class="txt" text-anchor="start">for 45 seconds, reconnects. One copy at a time.</text>
+<text x="72" y="506" class="file" text-anchor="start">hub.rs</text>
+<rect x="52" y="534" width="430" height="106" rx="14" class="box"/><rect x="52" y="548" width="5" height="78" rx="2.5" class="kusb"/>
+<circle cx="460" cy="557" r="13" class="cusb"/>
+<text x="460" y="562.5" class="num" text-anchor="middle">4</text>
+<text x="72" y="563" class="title" text-anchor="start">File operations</text>
+<text x="72" y="587" class="txt" text-anchor="start">Lists, finds photos, previews, copies. Works in half-</text>
+<text x="72" y="608" class="txt" text-anchor="start">second bursts, so opening a folder can cut in.</text>
+<text x="72" y="628" class="file" text-anchor="start">files.rs</text>
+<rect x="52" y="656" width="430" height="106" rx="14" class="box"/><rect x="52" y="670" width="5" height="78" rx="2.5" class="kusb"/>
+<text x="72" y="685" class="title" text-anchor="start">Names and dates</text>
+<text x="72" y="709" class="txt" text-anchor="start">Keeps names safe and inside their folder, and</text>
+<text x="72" y="730" class="txt" text-anchor="start">works out each file's local time.</text>
+<text x="72" y="750" class="file" text-anchor="start">names.rs, clock.rs</text>
+<rect x="596" y="234" width="574" height="566" rx="24" class="frame ui"/>
+<text x="618" y="267" class="ftitle" text-anchor="start">Scoot</text>
+<text x="1148" y="267" class="fsub" text-anchor="end">the app, Swift</text>
+<text x="618" y="298" class="lane" text-anchor="start">On a network queue</text>
+<rect x="618" y="308" width="172" height="118" rx="14" class="box"/><rect x="618" y="322" width="5" height="90" rx="2.5" class="kwifi"/>
+<text x="638" y="337" class="title" text-anchor="start">Receiver</text>
+<text x="638" y="361" class="txt" text-anchor="start">Listens, and saves</text>
+<text x="638" y="382" class="txt" text-anchor="start">what you accept.</text>
+<text x="638" y="412" class="file" text-anchor="start">QuickShareReceiver</text>
+<rect x="797" y="308" width="172" height="118" rx="14" class="box"/><rect x="797" y="322" width="5" height="90" rx="2.5" class="kwifi"/>
+<text x="817" y="337" class="title" text-anchor="start">Sender</text>
+<text x="817" y="361" class="txt" text-anchor="start">Shows a QR code,</text>
+<text x="817" y="382" class="txt" text-anchor="start">sends on scanning.</text>
+<text x="817" y="412" class="file" text-anchor="start">QuickShareSender</text>
+<rect x="976" y="308" width="172" height="118" rx="14" class="box"/><rect x="976" y="322" width="5" height="90" rx="2.5" class="kwifi"/>
+<text x="996" y="337" class="title" text-anchor="start">Channel</text>
+<text x="996" y="361" class="txt" text-anchor="start">Agrees on keys,</text>
+<text x="996" y="382" class="txt" text-anchor="start">encrypts, signs.</text>
+<text x="996" y="412" class="file" text-anchor="start">QuickShareWire</text>
+<circle cx="768" cy="331" r="13" class="cwifi"/>
+<text x="768" y="336.5" class="num" text-anchor="middle">4</text>
+<circle cx="737" cy="331" r="13" class="cwifi"/>
+<text x="737" y="336.5" class="num" text-anchor="middle">1</text>
+<circle cx="1126" cy="331" r="13" class="cwifi"/>
+<text x="1126" y="336.5" class="num" text-anchor="middle">2</text>
+<text x="618" y="456" class="lane" text-anchor="start">On the main thread</text>
+<rect x="618" y="466" width="261" height="92" rx="14" class="box"/><rect x="618" y="480" width="5" height="64" rx="2.5" class="kui"/>
+<circle cx="857" cy="489" r="13" class="cusb"/>
+<text x="857" y="494.5" class="num" text-anchor="middle">3</text>
+<text x="638" y="495" class="title" text-anchor="start">Engine client</text>
+<text x="638" y="519" class="txt" text-anchor="start">Starts the engine, restarts it</text>
+<text x="638" y="540" class="txt" text-anchor="start">if it dies, matches replies.</text>
+<rect x="887" y="466" width="261" height="92" rx="14" class="box"/><rect x="887" y="480" width="5" height="64" rx="2.5" class="kui"/>
+<circle cx="1126" cy="489" r="13" class="cwifi"/>
+<text x="1126" y="494.5" class="num" text-anchor="middle">3</text>
+<text x="907" y="495" class="title" text-anchor="start">Wireless</text>
+<text x="907" y="519" class="txt" text-anchor="start">Asks before saving, draws the</text>
+<text x="907" y="540" class="txt" text-anchor="start">code, follows each transfer.</text>
+<rect x="618" y="574" width="530" height="70" rx="14" class="box"/><rect x="618" y="588" width="5" height="42" rx="2.5" class="kui"/>
+<text x="638" y="603" class="title" text-anchor="start">Browser</text>
+<text x="638" y="627" class="txt" text-anchor="start">The one place that knows the phone, folder, selection and copies.</text>
+<rect x="618" y="660" width="261" height="122" rx="14" class="box"/><rect x="618" y="674" width="5" height="94" rx="2.5" class="kui"/>
+<text x="638" y="689" class="title" text-anchor="start">Backup</text>
+<text x="638" y="713" class="txt" text-anchor="start">Compares the phone with the</text>
+<text x="638" y="734" class="txt" text-anchor="start">record of what's saved, then</text>
+<text x="638" y="755" class="txt" text-anchor="start">copies the difference.</text>
+<rect x="887" y="660" width="261" height="122" rx="14" class="box"/><rect x="887" y="674" width="5" height="94" rx="2.5" class="kui"/>
+<text x="907" y="689" class="title" text-anchor="start">What you see</text>
+<text x="907" y="713" class="txt" text-anchor="start">Home, photos, files, toast.</text>
+<text x="907" y="734" class="txt" text-anchor="start">They only draw what Browser</text>
+<text x="907" y="755" class="txt" text-anchor="start">says, so they can't disagree.</text>
+<path d="M508 512 H592" class="line usb" marker-end="url(#eusb)" marker-start="url(#susb)"/>
+<rect x="508" y="446" width="82" height="46" rx="13" class="lab"/>
+<text x="549" y="466" class="ltitle" text-anchor="middle">JSON</text>
+<text x="549" y="484" class="lsub" text-anchor="middle">one per line</text>
+<path d="M1062 430 V462" class="thin"/>
+<path d="M748 562 V572" class="thin"/>
+<path d="M1018 562 V572" class="thin"/>
+<path d="M748 646 V658" class="thin"/>
+<path d="M1018 646 V658" class="thin"/>
+<rect x="30" y="882" width="1140" height="138" rx="24" class="frame n"/>
+<text x="52" y="915" class="ftitle" text-anchor="start">Your Mac</text>
+<text x="1148" y="915" class="fsub" text-anchor="end"></text>
+<rect x="52" y="928" width="250" height="76" rx="14" class="box"/><rect x="52" y="942" width="5" height="48" rx="2.5" class="kn"/>
+<circle cx="280" cy="951" r="13" class="cboth"/>
+<text x="280" y="956.5" class="num" text-anchor="middle">5</text>
+<text x="72" y="957" class="title" text-anchor="start">Hidden .partial file</text>
+<text x="72" y="981" class="txt" text-anchor="start">Size checked at the end.</text>
+<rect x="346" y="928" width="290" height="76" rx="14" class="box"/><rect x="346" y="942" width="5" height="48" rx="2.5" class="kn"/>
+<circle cx="614" cy="951" r="13" class="cboth"/>
+<text x="614" y="956.5" class="num" text-anchor="middle">6</text>
+<text x="366" y="957" class="title" text-anchor="start">Final place</text>
+<text x="366" y="981" class="txt" text-anchor="start">Finder, Downloads or backup.</text>
+<rect x="660" y="928" width="232" height="76" rx="14" class="box"/><rect x="660" y="942" width="5" height="48" rx="2.5" class="kn"/>
+<text x="680" y="957" class="title" text-anchor="start">.scoot-backup</text>
+<text x="680" y="981" class="txt" text-anchor="start">One line per saved file.</text>
+<rect x="916" y="928" width="232" height="76" rx="14" class="box"/><rect x="916" y="942" width="5" height="48" rx="2.5" class="kn"/>
+<text x="936" y="957" class="title" text-anchor="start">launchd agent</text>
+<text x="936" y="981" class="txt" text-anchor="start">Opens Scoot on plug-in.</text>
+<path d="M306 966 H342" class="line n" marker-end="url(#en)"/>
+<path d="M176 784 V924" class="line usb" marker-end="url(#eusb)"/>
+<rect x="121.0" y="818" width="110" height="46" rx="13" class="lab"/>
+<text x="176" y="838" class="ltitle" text-anchor="middle">writes</text>
+<text x="176" y="856" class="lsub" text-anchor="middle">as it arrives</text>
+<path d="M618 372 H613 Q607 372 607 378 V826 Q607 842 591 842 H280 Q264 842 264 858 V924" class="line wifi" marker-end="url(#ewifi)"/>
+<path d="M748 786 V924" class="line ui" marker-end="url(#eui)" marker-start="url(#sui)"/>
+<rect x="673.0" y="818" width="150" height="46" rx="13" class="lab"/>
+<text x="748" y="838" class="ltitle" text-anchor="middle">records</text>
+<text x="748" y="856" class="lsub" text-anchor="middle">each file as it lands</text>
+<path d="M1032 924 V804" class="line n" marker-end="url(#en)"/>
+<rect x="953.0" y="817" width="158" height="46" rx="13" class="lab"/>
+<text x="1032" y="837" class="ltitle" text-anchor="middle">starts</text>
+<text x="1032" y="855" class="lsub" text-anchor="middle">when a phone appears</text></svg>

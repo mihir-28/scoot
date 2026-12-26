@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" role="img" aria-label="How Scoot works. A phone connects over USB, speaking MTP, to mtp-engine, a separate Rust process that passes JSON to the window. Over Wi-Fi it connects by encrypted TCP to Quick Share, which calls the window. The window, in SwiftUI and AppKit, saves to Finder, Downloads and the backup folder. launchd opens Scoot when a phone is plugged in."><style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;fill:#1d1d1f}
+.bg{fill:#f4f4f7}.window{fill:#fff;stroke:#d5d5dc;stroke-width:1.5}.rule{stroke:#e6e6eb;stroke-width:1.5}.card{fill:#fff;stroke:#d5d5dc;stroke-width:1.5}.body{fill:#15161a;stroke:#9a9aa3;stroke-width:2.5}.pill{fill:#fff;stroke:#d5d5dc;stroke-width:1.5}
+.apptitle{font-size:18px;font-weight:700}.out{font-size:21px;font-weight:700}.big{font-size:25px;font-weight:750;fill:#fff}.onsub{font-size:16.5px;fill:#fff;font-weight:600}.online{font-size:16px;fill:#fff}
+.pillname{font-size:18px;font-weight:700}.pillsub{font-size:14.5px;fill:#5b5b62}.placename{font-size:17px;font-weight:700}.placesub{font-size:15px;fill:#5b5b62}
+.fusb{fill:url(#gu)}.fwifi{fill:url(#gw)}.fui{fill:url(#gi)}.pipe{fill:none;stroke-width:24}.cusb{stroke:#2f86f6}.cwifi{stroke:#7d52f4}.cui{stroke:#e23f73}
+.flow{fill:none;stroke:#fff;stroke-width:4.5;stroke-linecap:round;stroke-dasharray:.1 16;animation:f 1.1s linear infinite}.back{animation-direction:reverse}@keyframes f{to{stroke-dashoffset:-16.1}}
+.glyph{fill:#2f86f6}.stroke{fill:none;stroke:#2f86f6;stroke-width:3.4;stroke-linecap:round;stroke-linejoin:round}.thin{stroke:#9a9aa3;stroke-width:2.6}
+@media (prefers-reduced-motion:reduce){.flow{animation:none}}
+@media (prefers-color-scheme:dark){text{fill:#f5f5f7}.bg{fill:#141416}.window{fill:#1e1e21;stroke:#3b3b41}.rule{stroke:#2e2e33}.card,.pill{fill:#28282c;stroke:#45454c}.pillsub,.placesub{fill:#b4b4bc}.big,.onsub,.online{fill:#fff}}</style><defs><linearGradient id="gu" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#2f86f6"/><stop offset="1" stop-color="#1358c9"/></linearGradient><linearGradient id="gw" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#8a5cf8"/><stop offset="1" stop-color="#5a2fd0"/></linearGradient><linearGradient id="gi" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ec4a7f"/><stop offset="1" stop-color="#b9265a"/></linearGradient></defs><rect width="1200" height="660" rx="30" class="bg"/><rect x="352" y="44" width="584" height="516" rx="26" class="window"/><path d="M352 96 H936" class="rule"/>
+<circle cx="380" cy="70" r="6.5" fill="#ff5f57"/>
+<circle cx="402" cy="70" r="6.5" fill="#febc2e"/>
+<circle cx="424" cy="70" r="6.5" fill="#28c840"/>
+<text x="644" y="77" class="apptitle" text-anchor="middle">Scoot</text>
+<path d="M206 232 C299.0 232 299.0 212 392 212" class="pipe cusb"/>
+<path d="M206 227 C299.0 227 299.0 207 392 207" class="flow"/><path d="M206 237 C299.0 237 299.0 217 392 217" class="flow back"/>
+<path d="M206 412 C299.0 412 299.0 444 392 444" class="pipe cwifi"/>
+<path d="M206 407 C299.0 407 299.0 439 392 439" class="flow"/><path d="M206 417 C299.0 417 299.0 449 392 449" class="flow back"/>
+<path d="M590 212 C649.0 212 649.0 212 708 212" class="pipe cusb"/>
+<path d="M590 207 C649.0 207 649.0 207 708 207" class="flow"/><path d="M590 217 C649.0 217 649.0 217 708 217" class="flow back"/>
+<path d="M590 444 C649.0 444 649.0 444 708 444" class="pipe cwifi"/>
+<path d="M590 439 C649.0 439 649.0 439 708 439" class="flow"/><path d="M590 449 C649.0 449 649.0 449 708 449" class="flow back"/>
+<path d="M890 250 C950.0 250 950.0 170 1010 170" class="pipe cui"/>
+<path d="M890 245 C950.0 245 950.0 165 1010 165" class="flow"/><path d="M890 255 C950.0 255 950.0 175 1010 175" class="flow back"/>
+<path d="M890 328 C950.0 328 950.0 328 1010 328" class="pipe cui"/>
+<path d="M890 328 C950.0 328 950.0 328 1010 328" class="flow"/>
+<path d="M890 406 C950.0 406 950.0 486 1010 486" class="pipe cui"/>
+<path d="M890 406 C950.0 406 950.0 486 1010 486" class="flow"/>
+<rect x="380" y="124" width="214" height="176" rx="22" class="fusb"/>
+<text x="487.0" y="192.0" class="big" text-anchor="middle">mtp-engine</text>
+<text x="487.0" y="220.0" class="onsub" text-anchor="middle">Rust, its own process</text>
+<text x="487.0" y="246.0" class="online" text-anchor="middle">finds, reads, recovers</text>
+<rect x="380" y="356" width="214" height="176" rx="22" class="fwifi"/>
+<text x="487.0" y="424.0" class="big" text-anchor="middle">Quick Share</text>
+<text x="487.0" y="452.0" class="onsub" text-anchor="middle">Swift, CryptoKit</text>
+<text x="487.0" y="478.0" class="online" text-anchor="middle">sends and receives</text>
+<rect x="700" y="124" width="208" height="408" rx="22" class="fui"/>
+<text x="804" y="166" class="big" text-anchor="middle">Window</text>
+<text x="804" y="192" class="onsub" text-anchor="middle">SwiftUI, AppKit</text>
+<clipPath id="g00"><rect x="722" y="214" width="50" height="50" rx="10"/></clipPath><g clip-path="url(#g00)"><rect x="722" y="214" width="50" height="50" fill="#ff9f8a"/>
+<path d="M722 244 q12 -14 25 0 t25 0 v30 h-50 z" fill="#ffe9b8"/></g>
+<clipPath id="g01"><rect x="778" y="214" width="50" height="50" rx="10"/></clipPath><g clip-path="url(#g01)"><rect x="778" y="214" width="50" height="50" fill="#7fe0d0"/>
+<path d="M778 264 L828 214 V264 Z" fill="#ffe9b8"/></g>
+<clipPath id="g02"><rect x="834" y="214" width="50" height="50" rx="10"/></clipPath><g clip-path="url(#g02)"><rect x="834" y="214" width="50" height="50" fill="#6fc3ff"/>
+<circle cx="834" cy="264" r="34" fill="#ffe9b8"/></g>
+<clipPath id="g10"><rect x="722" y="270" width="50" height="50" rx="10"/></clipPath><g clip-path="url(#g10)"><rect x="722" y="270" width="50" height="50" fill="#ffe9b8"/>
+<path d="M722 320 L772 270 V320 Z" fill="#ffd9a0"/></g>
+<clipPath id="g11"><rect x="778" y="270" width="50" height="50" rx="10"/></clipPath><g clip-path="url(#g11)"><rect x="778" y="270" width="50" height="50" fill="#7fe0d0"/>
+<path d="M778 300 q12 -14 25 0 t25 0 v30 h-50 z" fill="#ffe9b8"/></g>
+<clipPath id="g12"><rect x="834" y="270" width="50" height="50" rx="10"/></clipPath><g clip-path="url(#g12)"><rect x="834" y="270" width="50" height="50" fill="#ff9f8a"/>
+<path d="M834 320 L884 270 V320 Z" fill="#b9a2ff"/></g>
+<clipPath id="g20"><rect x="722" y="326" width="50" height="50" rx="10"/></clipPath><g clip-path="url(#g20)"><rect x="722" y="326" width="50" height="50" fill="#b9a2ff"/>
+<path d="M722 356 q12 -14 25 0 t25 0 v30 h-50 z" fill="#ff9f8a"/></g>
+<clipPath id="g21"><rect x="778" y="326" width="50" height="50" rx="10"/></clipPath><g clip-path="url(#g21)"><rect x="778" y="326" width="50" height="50" fill="#6fc3ff"/>
+<path d="M778 376 L828 326 V376 Z" fill="#ff9f8a"/></g>
+<clipPath id="g22"><rect x="834" y="326" width="50" height="50" rx="10"/></clipPath><g clip-path="url(#g22)"><rect x="834" y="326" width="50" height="50" fill="#6fc3ff"/>
+<circle cx="834" cy="376" r="34" fill="#ffd9a0"/></g>
+<clipPath id="g30"><rect x="722" y="382" width="50" height="50" rx="10"/></clipPath><g clip-path="url(#g30)"><rect x="722" y="382" width="50" height="50" fill="#ff9f8a"/>
+<circle cx="722" cy="432" r="34" fill="#ffe9b8"/></g>
+<clipPath id="g31"><rect x="778" y="382" width="50" height="50" rx="10"/></clipPath><g clip-path="url(#g31)"><rect x="778" y="382" width="50" height="50" fill="#7fe0d0"/>
+<circle cx="803" cy="407" r="14" fill="#ffd9a0"/></g>
+<clipPath id="g32"><rect x="834" y="382" width="50" height="50" rx="10"/></clipPath><g clip-path="url(#g32)"><rect x="834" y="382" width="50" height="50" fill="#b9a2ff"/>
+<path d="M834 432 L884 382 V432 Z" fill="#ffe9b8"/></g>
+<rect x="722" y="452" width="162" height="12" rx="6" fill="#fff" opacity=".3"/><rect x="722" y="452" width="104" height="12" rx="6" fill="#fff"/>
+<text x="804" y="496" class="online" text-anchor="middle">browse, back up, copy</text>
+<rect x="30" y="118" width="180" height="386" rx="34" class="body"/><clipPath id="s"><rect x="37" y="125" width="166" height="372" rx="28"/></clipPath><g clip-path="url(#s)"><rect x="37" y="125" width="166" height="372" fill="#0B4A56"/><circle cx="102" cy="212" r="33" fill="#FFE3AE"/>
+<path d="M37 262 C78 306 112 232 152 246 S196 262 203 268 V497 H37 Z" fill="#FFA38C"/><path d="M37 326 C88 346 122 286 203 308 V497 H37 Z" fill="#12B5A6"/><path d="M37 376 C76 436 132 322 203 394 V497 H37 Z" fill="#A53858"/><path d="M37 446 C88 470 134 396 203 436 V497 H37 Z" fill="#FFA38C"/></g><circle cx="120" cy="143" r="6" fill="#000"/>
+<text x="120" y="540" class="out" text-anchor="middle">Android phone</text>
+<rect x="1002" y="118" width="168" height="104" rx="22" class="card"/><path d="M1023 159 h11 l5 5 h18 v20 a4 4 0 0 1 -4 4 h-26 a4 4 0 0 1 -4 -4 z" class="glyph"/>
+<text x="1066" y="167" class="placename" text-anchor="start">Finder</text>
+<text x="1066" y="189" class="placesub" text-anchor="start">drag, drop</text>
+<rect x="1002" y="276" width="168" height="104" rx="22" class="card"/><path d="M1040 313 v20 m-8 -8 l8 8 l8 -8 M1025 341 h30" class="stroke"/>
+<text x="1066" y="325" class="placename" text-anchor="start">Downloads</text>
+<text x="1066" y="347" class="placesub" text-anchor="start">received</text>
+<rect x="1002" y="434" width="168" height="104" rx="22" class="card"/><rect x="1024" y="473" width="32" height="29" rx="6" class="stroke"/><path d="M1024 482 h32 M1032 468 v8 M1048 468 v8 M1034 492 l4 4 l8 -8" class="stroke"/>
+<text x="1066" y="483" class="placename" text-anchor="start">Backup</text>
+<text x="1066" y="505" class="placesub" text-anchor="start">by month</text>
+<text x="1086" y="582" class="out" text-anchor="middle">Your Mac</text>
+<rect x="235.0" y="193" width="92" height="58" rx="18" class="pill"/>
+<text x="281" y="219" class="pillname" text-anchor="middle">USB</text>
+<text x="281" y="240" class="pillsub" text-anchor="middle">MTP</text>
+<rect x="231.0" y="399" width="100" height="58" rx="18" class="pill"/>
+<text x="281" y="425" class="pillname" text-anchor="middle">Wi-Fi</text>
+<text x="281" y="446" class="pillsub" text-anchor="middle">encrypted</text>
+<g class="small">
+<text x="647" y="186" class="pillname" text-anchor="middle">JSON</text>
+<text x="647" y="418" class="pillname" text-anchor="middle">calls</text>
+</g>
+<rect x="432" y="594" width="424" height="44" rx="22" class="card soft"/>
+<text x="644" y="622" class="placesub" text-anchor="middle">launchd opens Scoot when you plug in a phone</text>
+<path d="M644 592 V572 m-7 8 l7 -8 l7 8" class="stroke thin"/></svg>
