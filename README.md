@@ -8,6 +8,7 @@
 
 Browse, copy and back up an Android phone from your Mac, over a cable or over Wi-Fi.
 
+[![Latest version](https://img.shields.io/github/v/release/mihir-28/scoot?label=version&color=0A84FF)](../../releases/latest)
 ![macOS 26 or later](https://img.shields.io/badge/macOS-26%2B-000000?logo=apple&logoColor=white)
 ![Apple silicon](https://img.shields.io/badge/Apple_silicon-M1%2B-555555)
 ![SwiftUI](https://img.shields.io/badge/app-SwiftUI-F05138?logo=swift&logoColor=white)
