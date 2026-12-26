@@ -1,0 +1,22 @@
+# Pushing a version tag tests, builds and publishes a release. The tag's message becomes the release notes:
+#   git tag -a v0.2 --cleanup=whitespace -F notes.md && git push origin v0.2
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      # Checkout drops the tag's message, so fetch the real tag.
+      - run: git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+      - run: ./test.sh
+      - run: ./build.sh
+      - run: ditto -c -k --norsrc --noextattr --keepParent build.noindex/Scoot.app Scoot.zip
+      - run: gh release create "$GITHUB_REF_NAME" Scoot.zip --verify-tag --title "Scoot ${GITHUB_REF_NAME#v}" --notes-from-tag
+        env:
+          GH_TOKEN: ${{ github.token }}
