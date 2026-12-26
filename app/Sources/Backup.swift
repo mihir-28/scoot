@@ -1,0 +1,226 @@
+import AppKit
+import SwiftUI
+
+/// Remembers which photos and videos are already on the Mac, so a backup copies only new ones.
+///
+/// The record is a plain list kept inside the backup folder. If that folder is thrown away the record
+/// goes with it, and if photos are moved out of it afterwards they aren't copied again.
+@Observable final class Backup {
+    static var store = UserDefaults.standard
+    static let recordName = ".scoot-backup"
+
+    private(set) var folder: URL?
+    private(set) var fresh: [Item] = []
+    private(set) var freshBytes = 0
+    private(set) var counted = false
+    private(set) var last: Date?
+    @ObservationIgnored private var record: FileHandle?
+
+    init() { folder = Self.store.string(forKey: "backupFolder").map { URL(filePath: $0, directoryHint: .isDirectory) } }
+
+    /// False when it is on a drive that isn't connected.
+    var reachable: Bool { folder.map { FileManager.default.fileExists(atPath: $0.path) } ?? true }
+
+    func use(_ url: URL) {
+        folder = url
+        counted = false
+        Self.store.set(url.path, forKey: "backupFolder")
+    }
+
+    /// Each phone gets its own folder.
+    func home(for phone: String) -> URL? {
+        folder?.appending(path: phone.replacing("/", with: "_").replacing(":", with: "_"), directoryHint: .isDirectory)
+    }
+
+    /// Dates are left out, because phones don't say which time zone theirs are in.
+    static func key(_ item: Item) -> String {
+        "\(item.path ?? "")/\(item.name)|\(item.size)".replacing("\n", with: " ")
+    }
+
+    static func month(_ item: Item) -> String {
+        guard let modified = item.modified else { return "No Date" }
+        let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month], from: Date(timeIntervalSince1970: modified))
+        return String(format: "%04d-%02d", parts.year ?? 0, parts.month ?? 0)
+    }
+
+    func count(_ items: [Item], phone: String) {
+        let record = home(for: phone)?.appending(path: Self.recordName)
+        var known: Set<String> = []
+        if let record, FileManager.default.fileExists(atPath: record.path) {
+            // A record that can't be opened doesn't mean nothing was saved. Copying it all again would be wrong.
+            guard let data = try? Data(contentsOf: record) else { return forget() }
+            known = Set(String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init))
+        }
+        fresh = known.isEmpty ? items : items.filter { !known.contains(Self.key($0)) }
+        freshBytes = fresh.reduce(0) { $0 + $1.size }
+        last = record.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.modificationDate] as? Date }
+        counted = true
+    }
+
+    func forget() {
+        fresh = []
+        freshBytes = 0
+        counted = false
+        last = nil
+    }
+
+    func begin(for phone: String) throws -> URL {
+        guard let home = home(for: phone) else { throw CocoaError(.fileNoSuchFile) }
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let file = home.appending(path: Self.recordName)
+        if !FileManager.default.fileExists(atPath: file.path) { try Data().write(to: file) }
+        record = try FileHandle(forWritingTo: file)
+        try record?.seekToEnd()
+        return home
+    }
+
+    /// Written as each file lands, so stopping half-way loses nothing.
+    func saved(_ item: Item) { try? record?.write(contentsOf: Data((Self.key(item) + "\n").utf8)) }
+
+    func end() {
+        try? record?.close()
+        record = nil
+    }
+
+    /// The newest items that fit, leaving the Mac some room to breathe.
+    static func fitting(_ items: [Item], in space: Int) -> [Item] {
+        var left = space - 5_000_000_000
+        return items.prefix { left -= $0.size; return left >= 0 }.map(\.self)
+    }
+}
+
+extension Browser {
+    var backingUp: Bool { active.contains { $0.isBackup } }
+
+    func recount() {
+        guard let device, !unsure else { return backup.forget() }
+        backup.count(photos + videos, phone: device.name)
+    }
+
+    func chooseBackupFolder() -> Bool {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.directoryURL = backup.folder ?? .picturesDirectory
+        panel.prompt = "Back Up Here"
+        panel.message = "Choose where to keep your phone’s photos and videos. Scoot sorts them into folders by month."
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        backup.use(url)
+        recount()
+        return true
+    }
+
+    func showBackup() {
+        guard let device, let home = backup.home(for: device.name) else { return }
+        let there = FileManager.default.fileExists(atPath: home.path)
+        NSWorkspace.shared.open(there ? home : backup.folder ?? home)
+    }
+
+    func backUp() {
+        guard place != nil, !backingUp else { return }
+        if backup.folder == nil || !backup.reachable, !chooseBackupFolder() { return }
+        guard let folder = backup.folder, !backup.fresh.isEmpty else { return }
+        var items = backup.fresh.sorted { ($0.modified ?? 0) > ($1.modified ?? 0) }
+
+        let space = (try? folder.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity) ?? .max
+        let fitting = Backup.fitting(items, in: space)
+        if fitting.count < items.count {
+            let size = { (list: [Item]) in list.reduce(0) { $0 + $1.size }.formatted(.byteCount(style: .file)) }
+            let alert = NSAlert()
+            alert.messageText = "Not everything fits"
+            alert.informativeText = "The new items take up \(size(items)), and this drive has \(space.formatted(.byteCount(style: .file))) free."
+            if !fitting.isEmpty { alert.addButton(withTitle: "Back Up Newest \(size(fitting))") }
+            alert.addButton(withTitle: "Choose Another Folder…")
+            alert.addButton(withTitle: "Cancel")
+            let answer = alert.runModal().rawValue - (fitting.isEmpty ? 0 : 1) - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+            if answer == 0 { if chooseBackupFolder() { backUp() }; return }
+            guard answer < 0 else { return }
+            items = fitting
+        }
+        runBackup(items)
+    }
+
+    func runBackup(_ items: [Item]) {
+        guard let place, let device else { return }
+        let home: URL
+        do { home = try backup.begin(for: device.name) } catch { return alert = error.localizedDescription }
+        let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let picks = items.map { item -> [String: Any] in
+            ["id": item.id, "to": Backup.month(item), "known": item.known ?? [:]]
+        }
+        let transfer = Transfer(toMac: true, label: items.count == 1 ? "1 item" : "\(items.count.formatted()) items", isBackup: true)
+        begin(transfer, "get", place, ["items": picks, "dest": home.path], reveal: home) { [weak self] id in
+            if let item = byID[id] { self?.backup.saved(item) }
+        } _: { [weak self] _ in
+            self?.backup.end()
+            self?.recount()
+        }
+    }
+}
+
+/// The one button most people will come back for.
+struct BackupButton: View {
+    let browser: Browser
+    private var backup: Backup { browser.backup }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            controls
+            if let note { Text(note).font(.callout).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).truncationMode(.middle) }
+        }
+    }
+
+    /// The phone or the record couldn't be read. Never guess what's backed up.
+    private var troubled: Bool { !backup.counted && !browser.gathering && !browser.backingUp && browser.place != nil }
+
+    private var controls: some View {
+        HStack(spacing: 10) {
+            if troubled {
+                Button { browser.gather() } label: { Label("Check Again", systemImage: "arrow.clockwise").font(.system(size: 14)) }
+                    .buttonStyle(MainAction(wide: true))
+            } else if backup.counted, backup.fresh.isEmpty, !browser.backingUp, backup.reachable {
+                Label(browser.photos.isEmpty && browser.videos.isEmpty ? "No photos to back up" : "Everything is backed up", systemImage: "checkmark.circle.fill")
+                    .font(.system(size: 14, weight: .medium))
+                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+            } else {
+                Button { browser.backUp() } label: {
+                    Label(title, systemImage: "arrow.down.to.line")
+                        .font(.system(size: 14)).monospacedDigit()
+                        .contentTransition(.numericText())
+                }
+                .buttonStyle(MainAction(wide: true))
+                .disabled(!backup.counted || browser.backingUp)
+            }
+            Menu {
+                Button("Show Backup in Finder", systemImage: "folder") { browser.showBackup() }.disabled(backup.folder == nil || !backup.reachable)
+                Button("Change Backup Folder…", systemImage: "folder.badge.gearshape") { _ = browser.chooseBackupFolder() }.disabled(browser.backingUp)
+            } label: { Image(systemName: "ellipsis").frame(width: 20, height: 26) }
+                .buttonStyle(.glass).controlSize(.large).menuIndicator(.hidden).fixedSize()
+                .help("Backup options")
+                .accessibilityLabel("Backup options")
+        }
+    }
+
+    private var title: String {
+        if browser.backingUp { return "Backing up…" }
+        if !backup.counted { return "Looking for new photos…" }
+        if !backup.reachable { return "Backup drive isn’t connected" }
+        let count = backup.fresh.count
+        return "Back Up \(count.formatted()) New \(count == 1 ? "Item" : "Items")"
+    }
+
+    private var note: String? {
+        if troubled { return browser.unsure ? "Scoot couldn’t read all your photos just now" : "Scoot couldn’t open the list of what’s backed up" }
+        // Always a line here, so the page doesn't shift when a backup starts.
+        if browser.backingUp { return "You can keep using Scoot meanwhile" }
+        guard backup.counted else { return " " }
+        if backup.fresh.isEmpty, browser.unreadableMedia > 0 { return "Except \(browser.unreadableMedia) the phone couldn’t read" }
+        guard let folder = backup.folder else {
+            return backup.fresh.isEmpty ? nil : "\(backup.freshBytes.formatted(.byteCount(style: .file))) of photos and videos"
+        }
+        if !backup.reachable { return "Connect it, or click to choose another folder" }
+        if !backup.fresh.isEmpty { return "\(backup.freshBytes.formatted(.byteCount(style: .file))), saved to “\(folder.lastPathComponent)”" }
+        return backup.last.map { "Last backup " + $0.formatted(.relative(presentation: .named)) }
+    }
+}
