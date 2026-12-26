@@ -105,7 +105,7 @@ take a stranger's word for it, [build it yourself](#build-it-yourself).
 Prefer [Homebrew](https://brew.sh)? This replaces steps 1 and 2, but you still need step 3:
 
 ```sh
-brew install --cask mihir-28/tap/scoot-android
+brew install --cask mihir-28/tap/scoot-app
 ```
 
 The full name matters: plain `scoot` in Homebrew is a different app.
@@ -194,7 +194,7 @@ No. Windows already opens Android phones in File Explorer, and Google makes Quic
 ### Remove it
 
 Turn off **Open Scoot when a phone is plugged in** in Settings if you had it on, then drag Scoot to the Bin.
-If you installed it with Homebrew, run `brew uninstall --cask scoot-android` instead of dragging it.
+If you installed it with Homebrew, run `brew uninstall --cask scoot-app` instead of dragging it.
 
 ## Build it yourself
 
