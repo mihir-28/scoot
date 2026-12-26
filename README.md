@@ -102,6 +102,14 @@ You need a Mac with Apple silicon (M1 or later) and macOS 26 or later.
 You only do step 3 once. It's there because Scoot isn't signed with a paid Apple Developer account. If you'd rather not
 take a stranger's word for it, [build it yourself](#build-it-yourself).
 
+Prefer [Homebrew](https://brew.sh)? This replaces steps 1 and 2, but you still need step 3:
+
+```sh
+brew install --cask mihir-28/tap/scoot-android
+```
+
+The full name matters: plain `scoot` in Homebrew is a different app.
+
 ### Connect a phone
 
 **With a cable:** plug it in, unlock it, and pick **File Transfer** in the phone's USB notification.
@@ -186,6 +194,7 @@ No. Windows already opens Android phones in File Explorer, and Google makes Quic
 ### Remove it
 
 Turn off **Open Scoot when a phone is plugged in** in Settings if you had it on, then drag Scoot to the Bin.
+If you installed it with Homebrew, run `brew uninstall --cask scoot-android` instead of dragging it.
 
 ## Build it yourself
 
