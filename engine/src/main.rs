@@ -1,0 +1,192 @@
+//! Talks to Android phones over USB on behalf of the Mac app.
+//! Reads one JSON request per line on stdin and writes JSON events on stdout.
+//! `mtp-engine check` prints a plain-language diagnosis instead.
+mod clock;
+mod files;
+mod hub;
+mod names;
+mod usb;
+
+use hub::{Cancel, Hub, Res};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+#[derive(Deserialize)]
+struct Request {
+    id: u64,
+    device: String,
+    #[serde(flatten)]
+    what: What,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "cmd", rename_all = "snake_case")]
+enum What {
+    List { storage: u64, parent: Option<u64> },
+    Gather { storage: u64, roots: Vec<String> },
+    Thumb { storage: u64, item: u64, dest: PathBuf },
+    Get { storage: u64, items: Vec<files::Pick>, dest: PathBuf },
+    Put { storage: u64, parent: Option<u64>, paths: Vec<PathBuf> },
+    Mkdir { storage: u64, parent: Option<u64>, name: String },
+    Rename { storage: u64, parent: Option<u64>, item: u64, name: String },
+    Delete { storage: u64, items: Vec<u64> },
+}
+
+#[derive(Deserialize)]
+struct CancelRequest {
+    cancel: u64,
+}
+
+async fn run(hub: &Arc<Hub>, req: &Request, cancel: &Cancel) -> Res<Value> {
+    let copying = matches!(req.what, What::Get { .. } | What::Put { .. });
+    let line = match req.what {
+        What::Get { .. } | What::Put { .. } => Some(&hub.transfers),
+        What::Thumb { .. } => Some(&hub.thumbs),
+        _ => None,
+    };
+    let _turn = match line {
+        Some(line) => tokio::select! {
+            turn = line.acquire() => turn.ok(),
+            () = cancel.wait() => return Err(hub::Fault::Cancelled),
+        },
+        None => None,
+    };
+    cancel.check()?;
+    let session = hub.session(&req.device)?;
+    let s = &*session;
+    let browsing = if copying { None } else { Some(s.browsing.read().await) };
+    let result = match &req.what {
+        What::List { storage, parent } => files::list(hub, s, req.id, *storage, *parent, cancel).await,
+        What::Gather { storage, roots } => files::gather(hub, s, req.id, *storage, roots, cancel).await,
+        What::Thumb { storage, item, dest } => files::thumb(s, *storage, *item, dest).await,
+        What::Get { storage, items, dest } => files::get(hub, s, req.id, *storage, items, dest, cancel).await,
+        What::Put { storage, parent, paths } => files::put(hub, s, req.id, *storage, *parent, paths, cancel).await,
+        What::Mkdir { storage, parent, name } => files::make_dir(s, *storage, *parent, name, cancel).await,
+        What::Rename { storage, parent, item, name } => {
+            files::rename(s, *storage, *parent, *item, name, cancel).await
+        }
+        What::Delete { storage, items } => files::delete(s, *storage, items, cancel).await,
+    };
+    drop(browsing);
+    match &result {
+        Err(e) if e.ends_session() => hub.reconnect(&req.device, &session),
+        _ if matches!(req.what, What::Put { .. } | What::Delete { .. }) => hub.refresh_space(&req.device).await,
+        _ => {}
+    }
+    result
+}
+
+type Running = Arc<Mutex<HashMap<u64, Arc<Cancel>>>>;
+
+fn handle_line(hub: &Arc<Hub>, running: &Running, line: &str) {
+    if let Ok(stop) = serde_json::from_str::<CancelRequest>(line) {
+        if let Some(cancel) = running.lock().unwrap().get(&stop.cancel) {
+            cancel.cancel();
+        }
+        return;
+    }
+    let req: Request = match serde_json::from_str(line) {
+        Ok(req) => req,
+        Err(e) => return hub.send(json!({"type": "bad_request", "message": e.to_string()})),
+    };
+    let cancel = Arc::new(Cancel::default());
+    running.lock().unwrap().insert(req.id, cancel.clone());
+    let (hub, running) = (hub.clone(), running.clone());
+    tokio::spawn(async move {
+        let result = run(&hub, &req, &cancel).await;
+        hub.send(match result {
+            Ok(result) => json!({"type": "done", "id": req.id, "result": result}),
+            Err(e) => json!({"type": "error", "id": req.id, "message": e.text(),
+                             "cancelled": matches!(e, hub::Fault::Cancelled)}),
+        });
+        running.lock().unwrap().remove(&req.id);
+    });
+}
+
+#[tokio::main]
+async fn main() {
+    #[cfg(feature = "virtual-device")]
+    pretend_phone();
+
+    let (out, mut events) = tokio::sync::mpsc::unbounded_channel::<Value>();
+    let hub = Hub::new(out);
+    let watching = tokio::spawn(hub.clone().watch());
+
+    if std::env::args().nth(1).as_deref() == Some("check") {
+        check(events).await;
+        watching.abort();
+        hub.say_goodbye().await;
+        std::process::exit(0);
+    }
+
+    tokio::spawn(async move {
+        let mut stdout = tokio::io::stdout();
+        while let Some(event) = events.recv().await {
+            let line = format!("{event}\n");
+            if stdout.write_all(line.as_bytes()).await.is_err() || stdout.flush().await.is_err() {
+                break;
+            }
+        }
+    });
+
+    // The app closing its end is the signal to quit.
+    let running = Running::default();
+    let mut lines = BufReader::new(tokio::io::stdin()).lines();
+    while let Ok(Some(line)) = lines.next_line().await {
+        handle_line(&hub, &running, &line);
+    }
+    let active: Vec<_> = running.lock().unwrap().values().cloned().collect();
+    active.iter().for_each(|c| c.cancel());
+    watching.abort();
+    for _ in 0..200 {
+        if running.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    hub.say_goodbye().await;
+    std::process::exit(0);
+}
+
+async fn check(mut events: tokio::sync::mpsc::UnboundedReceiver<Value>) {
+    println!("Looking for phones for 25 seconds. Plug yours in and unlock it.");
+    let until = tokio::time::Instant::now() + std::time::Duration::from_secs(25);
+    while let Ok(Some(event)) = tokio::time::timeout_at(until, events.recv()).await {
+        for d in event["devices"].as_array().into_iter().flatten() {
+            println!("  {} is {} {}", d["name"], d["state"], d["detail"].as_str().unwrap_or(""));
+            for s in d["storages"].as_array().into_iter().flatten() {
+                println!("    {}: {} of {} bytes free", s["name"], s["free"], s["total"]);
+            }
+        }
+    }
+    println!("Finished.");
+}
+
+#[cfg(feature = "virtual-device")]
+const PRETEND_SERIAL: &str = "pretend-1";
+
+/// A pretend phone whose files live in the folder named by MTP_PRETEND_PHONE.
+#[cfg(feature = "virtual-device")]
+fn pretend_phone() {
+    use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig, register_virtual_device};
+    let Some(dir) = std::env::var_os("MTP_PRETEND_PHONE") else { return };
+    let _ = register_virtual_device(&VirtualDeviceConfig {
+        manufacturer: "Google".into(),
+        model: "Pixel 9 Pro".into(),
+        serial: PRETEND_SERIAL.into(),
+        storages: vec![VirtualStorageConfig {
+            description: "Internal shared storage".into(),
+            capacity: 128 << 30,
+            backing_dir: dir.into(),
+            read_only: false,
+        }],
+        undescribable_objects: std::env::var("MTP_PRETEND_UNREADABLE").into_iter().collect(),
+        // Real phones send their own local time.
+        utc_offset: clock::here(),
+        ..Default::default()
+    });
+}

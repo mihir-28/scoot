@@ -1,0 +1,521 @@
+//! Keeps track of every phone and keeps trying until each one is usable.
+use crate::usb::{self, Seen};
+use mtp_rs::CancelToken;
+use mtp_rs::mtp::{Error, MtpDevice, Storage};
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashMap};
+use std::future::Future;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::{Notify, RwLock, Semaphore, mpsc::UnboundedSender};
+use tokio::task::JoinHandle;
+use tokio::time::{Instant, sleep, timeout};
+
+/// With no sign of life for this long, the phone is treated as stuck.
+pub const STALL: Duration = Duration::from_secs(45);
+
+#[derive(Debug)]
+pub enum Fault {
+    Mtp(Error),
+    Io(std::io::Error),
+    Cancelled,
+    Stalled,
+    Said(String),
+}
+pub type Res<T> = Result<T, Fault>;
+
+impl From<Error> for Fault {
+    fn from(e: Error) -> Self {
+        if matches!(e, Error::Cancelled) { Fault::Cancelled } else { Fault::Mtp(e) }
+    }
+}
+impl From<std::io::Error> for Fault {
+    fn from(e: std::io::Error) -> Self {
+        Fault::Io(e)
+    }
+}
+
+impl Fault {
+    /// The connection is dead, so the phone has to be opened again.
+    pub fn ends_session(&self) -> bool {
+        matches!(
+            self,
+            Fault::Stalled | Fault::Mtp(Error::Disconnected | Error::DeviceReset | Error::Timeout | Error::NoDevice)
+        )
+    }
+    /// Carrying on with the next file would only fail the same way.
+    pub fn ends_batch(&self) -> bool {
+        self.ends_session()
+            || matches!(self, Fault::Cancelled | Fault::Mtp(Error::StorageFull))
+            || matches!(self, Fault::Io(e) if matches!(e.raw_os_error(), Some(libc::ENOSPC | libc::EROFS)))
+    }
+    pub fn text(&self) -> String {
+        match self {
+            Fault::Cancelled => "Cancelled.".into(),
+            Fault::Stalled | Fault::Mtp(Error::Timeout) => {
+                "The phone stopped responding. Unlock it, or unplug it and plug it back in.".into()
+            }
+            Fault::Mtp(Error::Disconnected | Error::NoDevice) => "The phone was disconnected.".into(),
+            Fault::Mtp(Error::DeviceReset) => "The phone restarted its connection. Try again.".into(),
+            Fault::Mtp(Error::StorageFull) => "The phone is full.".into(),
+            Fault::Mtp(Error::AccessDenied) => "The phone doesn’t allow changes here.".into(),
+            Fault::Mtp(Error::NotFound | Error::StaleHandle) => "The item is no longer on the phone.".into(),
+            Fault::Mtp(Error::NameTooLong { .. }) => "The name is too long for the phone.".into(),
+            Fault::Mtp(Error::Unsupported) => "This phone doesn’t support that.".into(),
+            Fault::Mtp(e) => format!("The phone reported a problem: {e}."),
+            Fault::Io(e) if e.raw_os_error() == Some(libc::ENOSPC) => "The Mac is out of space.".into(),
+            Fault::Io(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                "The Mac doesn’t allow access to this location.".into()
+            }
+            Fault::Io(e) => format!("The Mac reported a problem: {e}."),
+            Fault::Said(s) => s.clone(),
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Cancel {
+    pub token: CancelToken,
+    wake: Notify,
+}
+impl Cancel {
+    pub fn cancel(&self) {
+        self.token.cancel();
+        self.wake.notify_one();
+    }
+    pub fn check(&self) -> Res<()> {
+        if self.token.is_cancelled() { Err(Fault::Cancelled) } else { Ok(()) }
+    }
+    pub async fn wait(&self) {
+        while !self.token.is_cancelled() {
+            self.wake.notified().await;
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    Connecting,
+    Ready,
+    /// Plugged in, but only charging.
+    NeedsFileTransfer,
+    /// Connected, but the phone is locked or hasn't been allowed yet.
+    NeedsUnlock,
+    /// Another app is using it.
+    Busy,
+    Failed,
+}
+
+pub struct Session {
+    pub device: MtpDevice,
+    alive: Mutex<Instant>,
+    known: Mutex<HashMap<u64, Arc<Storage>>>,
+    /// Held for reading by anything the user is waiting to see. Copies step aside for it.
+    pub browsing: RwLock<()>,
+}
+
+impl Session {
+    pub fn new(device: MtpDevice) -> Self {
+        Self { device, alive: Mutex::new(Instant::now()), known: Mutex::default(), browsing: RwLock::default() }
+    }
+    pub fn touch(&self) {
+        *self.alive.lock().unwrap() = Instant::now();
+    }
+    /// Wait for the phone, but give up once nothing at all has moved for `limit`.
+    /// Activity from any other request counts, since they share one cable.
+    pub async fn patient<T>(&self, limit: Duration, work: impl Future<Output = T>) -> Res<T> {
+        tokio::pin!(work);
+        self.touch();
+        loop {
+            let idle = self.alive.lock().unwrap().elapsed();
+            let Some(left) = limit.checked_sub(idle).filter(|d| !d.is_zero()) else {
+                return Err(Fault::Stalled);
+            };
+            if let Ok(value) = timeout(left, &mut work).await {
+                self.touch();
+                return Ok(value);
+            }
+        }
+    }
+    pub async fn storage(&self, id: u64) -> Res<Arc<Storage>> {
+        if let Some(known) = self.known.lock().unwrap().get(&id) {
+            return Ok(known.clone());
+        }
+        let found = Arc::new(self.patient(STALL, self.device.storage(mtp_rs::mtp::StorageId(id))).await??);
+        self.known.lock().unwrap().insert(id, found.clone());
+        Ok(found)
+    }
+}
+
+/// A healthy phone answers a greeting within milliseconds.
+const ANSWER: Duration = Duration::from_secs(6);
+/// Resetting can leave an Android phone needing to be replugged, so it comes after this many tries.
+const LAST_RESORT: u32 = 3;
+
+async fn open(location: u64, failures: u32) -> Result<Result<MtpDevice, Error>, tokio::time::error::Elapsed> {
+    if failures > 0 {
+        // It was stuck a moment ago. Greet it with a short limit first, and end that politely.
+        match timeout(ANSWER * 3, MtpDevice::builder().timeout(ANSWER).open_by_location(location)).await? {
+            Ok(device) => {
+                let _ = timeout(ANSWER, device.close()).await;
+                sleep(Duration::from_millis(300)).await;
+            }
+            Err(e) => return Ok(Err(e)),
+        }
+    }
+    timeout(ANSWER + Duration::from_secs(2), MtpDevice::open_by_location(location)).await
+}
+
+/// The USB name is usually the one on the box ("realme 12 Pro+ 5G"), while the MTP model is often
+/// a code ("RMX3840"). Some makers put a placeholder in the USB name instead.
+fn friendly_name(usb: &str, model: &str) -> String {
+    let (usb, model) = (usb.trim(), model.trim());
+    let lower = usb.to_lowercase();
+    let placeholder = usb.is_empty() || ["android", "mtp", "gadget", "composite"].iter().any(|w| lower.contains(w));
+    if placeholder && !model.is_empty() { model.into() } else { usb.into() }
+}
+
+struct Phone {
+    seen: Seen,
+    name: String,
+    state: State,
+    detail: Option<String>,
+    storages: Value,
+    session: Option<Arc<Session>>,
+    connecting: Option<JoinHandle<()>>,
+}
+
+pub struct Hub {
+    out: UnboundedSender<Value>,
+    phones: Mutex<BTreeMap<String, Phone>>,
+    /// One copy at a time: a phone handles parallel copies badly.
+    pub transfers: Semaphore,
+    /// A few thumbnails at a time, so ones scrolled past can still be dropped.
+    pub thumbs: Semaphore,
+}
+
+impl Hub {
+    pub fn new(out: UnboundedSender<Value>) -> Arc<Self> {
+        Arc::new(Self { out, phones: Mutex::default(), transfers: Semaphore::new(1), thumbs: Semaphore::new(2) })
+    }
+
+    pub fn send(&self, value: Value) {
+        let _ = self.out.send(value);
+    }
+
+    fn announce(&self) {
+        let list: Vec<Value> = self
+            .phones
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(key, p)| {
+                json!({"id": key, "name": p.name, "state": p.state, "detail": p.detail,
+                       "photos_only": p.seen.photos_only, "storages": p.storages})
+            })
+            .collect();
+        self.send(json!({"type": "devices", "devices": list}));
+    }
+
+    pub async fn watch(self: Arc<Self>) {
+        self.announce();
+        loop {
+            if let Ok(seen) = tokio::task::spawn_blocking(usb::scan).await {
+                self.update(seen);
+            }
+            sleep(Duration::from_millis(1500)).await;
+        }
+    }
+
+    pub fn update(self: &Arc<Self>, now: Vec<Seen>) {
+        let mut changed = false;
+        let mut arrived = Vec::new();
+        {
+            let mut phones = self.phones.lock().unwrap();
+            // Compare identity, not every detail: descriptors can read differently between scans.
+            phones.retain(|key, p| {
+                let still = now
+                    .iter()
+                    .any(|s| s.key == *key && s.product == p.seen.product && s.location == p.seen.location);
+                if !still {
+                    changed = true;
+                    if let Some(task) = &p.connecting {
+                        task.abort();
+                    }
+                }
+                still
+            });
+            for seen in now {
+                if phones.contains_key(&seen.key) {
+                    continue;
+                }
+                changed = true;
+                let sharing = seen.location.is_some();
+                if sharing {
+                    arrived.push(seen.key.clone());
+                }
+                let state = if sharing { State::Connecting } else { State::NeedsFileTransfer };
+                phones.insert(
+                    seen.key.clone(),
+                    Phone {
+                        name: seen.name.clone(),
+                        seen,
+                        state,
+                        detail: None,
+                        storages: json!([]),
+                        session: None,
+                        connecting: None,
+                    },
+                );
+            }
+        }
+        if changed {
+            self.announce();
+        }
+        for key in arrived {
+            self.connect(&key, Duration::ZERO);
+        }
+    }
+
+    fn connect(self: &Arc<Self>, key: &str, delay: Duration) {
+        let mut phones = self.phones.lock().unwrap();
+        let Some(phone) = phones.get_mut(key) else { return };
+        let Some(location) = phone.seen.location else { return };
+        let (hub, id, vendor) = (self.clone(), key.to_string(), phone.seen.vendor);
+        let task = tokio::spawn(async move {
+            sleep(delay).await;
+            hub.keep_trying(&id, location, vendor).await;
+        });
+        if let Some(old) = phone.connecting.replace(task) {
+            old.abort();
+        }
+    }
+
+    async fn keep_trying(&self, key: &str, location: u64, vendor: u16) {
+        let (mut failures, mut blocked) = (0u32, 0u32);
+        loop {
+            let pause = match open(location, failures).await {
+                Ok(Ok(device)) => {
+                    if self.wait_until_unlocked(key, device).await {
+                        return;
+                    }
+                    failures += 1;
+                    2
+                }
+                Ok(Err(Error::ExclusiveAccess)) => {
+                    blocked += 1;
+                    let holder = tokio::task::spawn_blocking(move || {
+                        let holder = usb::holder(vendor);
+                        // Unknown holder: the camera helper is by far the likeliest.
+                        if holder.as_ref().is_none_or(|(_, name)| name.contains("ptpcamera")) {
+                            usb::release_from_camera_helper();
+                        }
+                        holder
+                    })
+                    .await
+                    .unwrap_or_default();
+                    // An earlier copy of this program may still be saying goodbye to the phone.
+                    let ours = holder.as_ref().is_some_and(|(_, name)| name.contains("mtp-engine"));
+                    if blocked > if ours { 80 } else { 8 } {
+                        self.set(key, State::Busy, holder.map(|(_, name)| name));
+                        3
+                    } else {
+                        // Quickly, to get in before macOS starts the helper again.
+                        sleep(Duration::from_millis(150)).await;
+                        0
+                    }
+                }
+                other => {
+                    failures += 1;
+                    if failures == LAST_RESORT {
+                        // Gentle retries have failed, so there is nothing left to lose.
+                        let reset = MtpDevice::builder().timeout(ANSWER).reset_by_location(location);
+                        let _ = timeout(ANSWER * 2, reset).await;
+                    }
+                    if failures >= 2 {
+                        let why = match other {
+                            Ok(Err(e)) => Fault::from(e),
+                            _ => Fault::Stalled,
+                        };
+                        self.set(key, State::Failed, Some(why.text()));
+                    }
+                    // Quiet gaps let a stuck phone recover.
+                    3
+                }
+            };
+            sleep(Duration::from_secs(pause)).await;
+        }
+    }
+
+    /// A locked phone connects but shows no storage. Wait here until it does.
+    async fn wait_until_unlocked(&self, key: &str, device: MtpDevice) -> bool {
+        let session = Arc::new(Session::new(device));
+        loop {
+            match self.storages(&session).await {
+                Ok(list) if list.as_array().is_some_and(|l| !l.is_empty()) => {
+                    let info = session.device.device_info();
+                    let mut phones = self.phones.lock().unwrap();
+                    let Some(phone) = phones.get_mut(key) else { return true };
+                    phone.name = friendly_name(&phone.seen.name, &info.model);
+                    phone.state = State::Ready;
+                    phone.detail = None;
+                    phone.storages = list;
+                    phone.session = Some(session);
+                    drop(phones);
+                    self.announce();
+                    return true;
+                }
+                Ok(_) | Err(Fault::Mtp(Error::AccessDenied | Error::Busy)) => {
+                    self.set(key, State::NeedsUnlock, None);
+                    sleep(Duration::from_millis(1500)).await;
+                }
+                Err(_) => return false,
+            }
+        }
+    }
+
+    async fn storages(&self, session: &Session) -> Res<Value> {
+        let list = session.patient(Duration::from_secs(20), session.device.storages()).await??;
+        Ok(list
+            .iter()
+            .map(|s| {
+                let i = s.info();
+                json!({"id": s.id().0, "name": i.description, "total": i.total_capacity.min(i64::MAX as u64),
+                       "free": i.free_space.min(i64::MAX as u64), "writable": i.is_writable})
+            })
+            .collect())
+    }
+
+    /// End every connection properly. A phone left mid-conversation may not answer next time.
+    pub async fn say_goodbye(&self) {
+        let phones = std::mem::take(&mut *self.phones.lock().unwrap());
+        for phone in phones.into_values() {
+            if let Some(task) = phone.connecting {
+                task.abort();
+            }
+            if let Some(session) = phone.session.and_then(Arc::into_inner) {
+                let _ = timeout(Duration::from_secs(5), session.device.close()).await;
+            }
+        }
+    }
+
+    pub async fn refresh_space(&self, key: &str) {
+        let Ok(session) = self.session(key) else { return };
+        if let Ok(list) = self.storages(&session).await {
+            if let Some(phone) = self.phones.lock().unwrap().get_mut(key) {
+                phone.storages = list;
+            }
+            self.announce();
+        }
+    }
+
+    fn set(&self, key: &str, state: State, detail: Option<String>) {
+        {
+            let mut phones = self.phones.lock().unwrap();
+            let Some(phone) = phones.get_mut(key) else { return };
+            if phone.state == state && phone.detail == detail {
+                return;
+            }
+            phone.state = state;
+            phone.detail = detail;
+        }
+        self.announce();
+    }
+
+    pub fn session(&self, key: &str) -> Res<Arc<Session>> {
+        self.phones
+            .lock()
+            .unwrap()
+            .get(key)
+            .and_then(|p| p.session.clone())
+            .ok_or(Fault::Mtp(Error::Disconnected))
+    }
+
+    /// Drop a dead connection and open a new one, if the phone is still plugged in.
+    pub fn reconnect(self: &Arc<Self>, key: &str, dead: &Arc<Session>) {
+        {
+            let mut phones = self.phones.lock().unwrap();
+            let Some(phone) = phones.get_mut(key) else { return };
+            if !phone.session.as_ref().is_some_and(|s| Arc::ptr_eq(s, dead)) {
+                return;
+            }
+            phone.session = None;
+            phone.state = State::Connecting;
+            phone.detail = None;
+        }
+        self.announce();
+        self.connect(key, Duration::from_secs(2));
+    }
+}
+
+#[cfg(all(test, feature = "virtual-device"))]
+mod tests {
+    use super::*;
+    use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
+
+    async fn session(dir: &std::path::Path) -> Session {
+        let storages = vec![VirtualStorageConfig {
+            description: "Internal".into(),
+            capacity: 1 << 30,
+            backing_dir: dir.into(),
+            read_only: false,
+        }];
+        let config = VirtualDeviceConfig { storages, watch_backing_dirs: false, ..Default::default() };
+        Session::new(MtpDevice::builder().open_virtual(config).await.unwrap())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stuck_phone_is_given_up_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = session(dir.path()).await;
+        let start = Instant::now();
+        let result = s.patient(STALL, std::future::pending::<()>()).await;
+        assert!(matches!(result, Err(Fault::Stalled)));
+        assert!(start.elapsed() < STALL + Duration::from_secs(2));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_but_moving_phone_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = session(dir.path()).await;
+        let work = async {
+            for _ in 0..10 {
+                sleep(STALL / 2).await;
+                s.touch();
+            }
+        };
+        assert!(s.patient(STALL, work).await.is_ok());
+    }
+
+    #[test]
+    fn phones_go_by_the_name_people_know() {
+        assert_eq!(friendly_name("realme 12 Pro+ 5G", "RMX3840"), "realme 12 Pro+ 5G");
+        assert_eq!(friendly_name("SAMSUNG_Android", "Galaxy S23"), "Galaxy S23");
+        assert_eq!(friendly_name("", "Pixel 9"), "Pixel 9");
+    }
+
+    #[tokio::test]
+    async fn phones_that_only_charge_are_shown_then_replaced() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let hub = Hub::new(tx);
+        let phone = |product, location| Seen {
+            key: "k".into(),
+            location,
+            vendor: 0x18d1,
+            product,
+            name: "Pixel".into(),
+            photos_only: false,
+        };
+        hub.update(vec![phone(1, None)]);
+        assert_eq!(rx.recv().await.unwrap()["devices"][0]["state"], "needs_file_transfer");
+        hub.update(vec![phone(1, None)]);
+        assert!(rx.try_recv().is_err(), "nothing changed, so nothing is announced");
+        // Turning on File Transfer changes the product ID.
+        hub.update(vec![phone(2, Some(u64::MAX))]);
+        assert_eq!(rx.recv().await.unwrap()["devices"][0]["state"], "connecting");
+        hub.update(vec![]);
+        assert_eq!(rx.recv().await.unwrap()["devices"], json!([]));
+    }
+}
