@@ -1,0 +1,128 @@
+# Using Scoot
+
+The details behind the [README](../README.md): what gets backed up, how updates work, and every shortcut.
+
+- [Photos and videos](#photos-and-videos)
+- [Backing up](#backing-up)
+- [Files and search](#files-and-search)
+- [Copying](#copying)
+- [Updating](#updating)
+- [Settings](#settings)
+- [Shortcuts](#shortcuts)
+
+## Photos and videos
+
+Scoot looks for photos and videos in the folders where phones keep them, and in every folder inside those:
+
+- `DCIM`, `Pictures`, `Movies` and `Download`
+- WhatsApp's media folder, in both its old and its new place
+
+It leaves out hidden folders and folders of stickers. These types are included:
+
+| | |
+|---|---|
+| Photos | jpg, jpeg, png, heic, heif, webp, gif, dng, avif, bmp |
+| Videos | mp4, mov, mkv, webm, 3gp, m4v, avi |
+
+Anything else, such as a photo in a folder you made at the top of the phone, is still under **All Files**.
+
+If the phone has a memory card, or you have connected two phones, choose between them with the phone button in the toolbar.
+Scoot shows one storage at a time.
+
+## Backing up
+
+A backup copies the photos and videos described above from the storage you're looking at. **It isn't a backup of the whole
+phone**: documents, music, messages and apps aren't included. Copy other folders from **All Files**.
+
+```
+Your backup folder/
+└── Pixel 9 Pro/            one folder for each phone, by name
+    ├── .scoot-backup       the list of what has been saved
+    ├── 2026-11/
+    └── 2026-12/            one folder for each month
+```
+
+- **What counts as new** is anything not on the list. Scoot goes by the folder, name and size of each file on the phone.
+- **Moving photos out** of the backup folder is fine. They stay on the list, so they aren't copied again.
+- **Deleting them from the Mac** doesn't bring them back either. To copy everything again, delete `.scoot-backup`.
+- **Changing the backup folder** starts a new list, unless the new folder already has one.
+- **If space is short**, Scoot offers the newest items that fit and leaves 5 GB free.
+- **Two phones with the same name** share a folder and a list. Give one another name to keep them apart.
+
+Nothing is ever deleted from the phone by a backup.
+
+## Files and search
+
+**All Files** works like a Finder list. Type a few letters to jump to a name, press Return to rename, and click a column
+title to sort by name, date or size. Drag files out to Finder, or drop files and folders in.
+
+Press ⌘F to search the whole phone, or choose the folder you're in just under the toolbar. Every word has to match the name
+or a folder it's in, and at least one has to match the name. Right-click a result and choose **Show in Its Folder** to go to it.
+
+Searching covers names, not what's inside files.
+
+## Copying
+
+- One copy runs at a time and the others wait. Pause one with ⇧⌘P to let the next go first.
+- Pausing doesn't survive quitting. A stopped backup carries on from the files it had finished. Other copies start again.
+- A name that's taken gets a number: `photo 2.jpg`. Scoot doesn't compare files, so copying the same folder twice gives you
+  two folders.
+- Android doesn't allow `" * / : < > ? \ |` in names. Scoot replaces them with `_` on the way to the phone.
+- Files dropped on the home screen go to the phone's `Download` folder. In **All Files**, they go to the folder you're in.
+- What a phone sends over Wi-Fi arrives in your Downloads folder.
+
+If some files couldn't be copied, the progress note stays and lists them, with the reason for each.
+
+## Updating
+
+**From version 0.7 on, Scoot updates itself**, however you installed it. It looks for a new version once a day while it's open
+and offers it on the home screen. Click **Update**. To look right away, choose **Scoot > Check for Updates…**.
+
+An update waits until nothing is being copied. If Scoot isn't allowed to replace itself, for example because another user
+installed it, it opens the download page instead.
+
+**With Homebrew**, you can also run:
+
+```sh
+brew update
+brew upgrade --cask mihir-28/tap/scoot-app
+```
+
+You don't need both. Homebrew keeps its own note of the version it installed, so after Scoot has updated itself, Homebrew may
+offer or install that version again. That does no harm. After an update through Homebrew, macOS may ask you to
+click **Open Anyway** again.
+
+**From version 0.3**, which can't update itself, do it by hand this once: use the Homebrew commands above if you installed it
+that way, or [download the new version](https://github.com/mihir-28/scoot/releases/latest) and replace the old one.
+
+## Settings
+
+| Setting | |
+|---|---|
+| Receive over Wi-Fi with Quick Share | On at first. Phones can find the Mac only while Scoot is open |
+| Name phones see | "Scoot", unless you change it |
+| Open Scoot when a phone is plugged in | Off at first. Needs Scoot to be in Applications |
+| Backup folder | Asked for the first time you back up |
+| Show hidden files | On at first |
+| Check for updates every day | On at first |
+
+## Shortcuts
+
+| | |
+|---|---|
+| ⌘0 · ⌘1 · ⌘2 · ⌘3 | Home, Photos, Videos, All Files |
+| ⌘[ · ⌘] | Back, forward |
+| ⌘↑ · ⌘↓ | Go up a folder, open the selected item |
+| ⌘F | Search the phone |
+| ⌘R | Look for new photos and files |
+| ⌘B | Back up new photos |
+| ⇧⌘P | Pause or resume copying |
+| ⌘S · ⇧⌘S | Save to Downloads, or to a folder you choose |
+| ⌘O · ⌥⌘V | Add files to the phone, or paste files copied in Finder |
+| ⇧⌘O | Send files to a phone over Wi-Fi |
+| ⇧⌘N | New folder |
+| Return | Rename, in All Files |
+| ⌘⌫ | Delete from the phone, after asking |
+| Space | Quick Look |
+| ⌘-click · ⇧-click · ⌘A · Esc | Select several, a range, everything or nothing |
+| ⇧⌘. | Show or hide hidden files |

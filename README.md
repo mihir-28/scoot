@@ -40,8 +40,8 @@ is whether there's a newer version, and you can turn that off.
 
 ### Browse photos by album
 
-Every photo on the phone, grouped by month and sorted into the albums you know: Camera, WhatsApp, Screenshots and the
-ones you made yourself. Tick a few, and what you can do with them appears right there.
+The photos in your phone's camera, picture, download and WhatsApp folders, grouped by month and sorted into the albums you
+know: Camera, WhatsApp, Screenshots and the ones you made yourself. Tick a few, and what you can do with them appears right there.
 
 <img src="docs/images/photos.png" width="820" alt="A grid of photos with four selected, and a bar offering Save to Downloads, Save To and Delete">
 
@@ -59,6 +59,8 @@ folder for each month with their original dates.
 - If they won't all fit, Scoot offers to save the newest ones that do.
 - If the phone can't be read properly, Scoot says so. It never guesses that you're backed up.
 - Nothing is ever deleted from the phone.
+
+It covers photos and videos, not the whole phone. [What's included](docs/guide.md#backing-up)
 
 <img src="docs/images/backup.png" width="820" alt="A backup in progress: the drawing of the phone fills with water up to 46 percent, with a small progress note at the top right that has pause and cancel buttons">
 
@@ -125,7 +127,15 @@ When there's a new version, Scoot offers it on the home screen. Click **Update**
 one in a few seconds, with no trip to System Settings. To look right away, choose **Scoot > Check for Updates…**. To stop
 the daily check, turn it off in Settings.
 
-If you have version 0.3 or earlier, install the new one by hand this once.
+This works the same if you installed Scoot with Homebrew. You can use Homebrew instead if you prefer:
+
+```sh
+brew update
+brew upgrade --cask mihir-28/tap/scoot-app
+```
+
+Version 0.3 can't update itself. Coming from there, use Homebrew or install the new one by hand this once.
+[More about updates](docs/guide.md#updating)
 
 ### Connect a phone
 
@@ -148,9 +158,13 @@ If you have version 0.3 or earlier, install the new one by hand this once.
 | Space | Quick Look |
 | ⌘-click · ⇧-click · ⌘A | Select several, a range, or everything |
 | ⇧⌘. | Show or hide hidden files |
-| ⌘[ · ⌘↑ | Back |
+| ⌘[ · ⌘] | Back, forward |
+
+There are [a few more](docs/guide.md#shortcuts) for adding, renaming and deleting files.
 
 ## Questions
+
+More detail: [Using Scoot](docs/guide.md) · [Privacy and safety](docs/privacy.md)
 
 <details>
 <summary><b>My phone doesn't show up</b></summary>
@@ -275,7 +289,7 @@ The two talk in **JSON, one message per line**: requests on the engine's stdin, 
 | Command | What it does |
 |---|---|
 | `list` | Lists a folder, in batches, as the phone sends it |
-| `gather` | Finds every photo and video, and says so if part of the phone couldn't be read |
+| `gather` | Finds the photos and videos in the usual folders, and says so if part of the phone couldn't be read |
 | `walk` | Reads every folder on the phone, for searching and folder sizes, and says which ones it couldn't read |
 | `thumb` | Gets a preview. For a video, reads only its index and first moments |
 | `get`, `put` | Copy to the Mac and to the phone, with `progress`, and `saved` for each file that lands |
@@ -328,6 +342,7 @@ over **TCP** on your network.
 | `app/Sources/` | The window. `Browser.swift` holds what's on screen, `Index.swift` everything known about the phone for search and sizes, `Backup.swift` the backup, `Updater.swift` the updates, `Wireless.swift` and `QuickShare*.swift` the Wi-Fi side. |
 | `app/Tests/`, `engine/tests/` | Tests that drive the real code against pretend phones, honest and dishonest. |
 | `app/icon.swift` | Draws the app icon. |
+| `docs/` | The [guide](docs/guide.md), [privacy](docs/privacy.md), and [how to release a version](docs/releasing.md). |
 | `licenses.sh` | Collects the licenses of the libraries inside the engine, which ship with the app. |
 
 Before you change something, it helps to know that:
