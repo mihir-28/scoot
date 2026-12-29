@@ -1,7 +1,7 @@
 # Releasing a new version
 
 For maintainers. A release has two parts: the version on GitHub, which is what Scoot's own updates use, and the Homebrew cask,
-which lives in [another repository](https://github.com/mihir-28/homebrew-tap) and is **changed by hand**.
+which lives in [another repository](https://github.com/mihir-28/homebrew-tap) and **follows by itself** within about an hour.
 
 ## 1. Publish on GitHub
 
@@ -14,28 +14,19 @@ which lives in [another repository](https://github.com/mihir-28/homebrew-tap) an
    git push origin v0.8
    ```
 
-The [release workflow](../.github/workflows/release.yml) tests, builds and publishes `Scoot.zip`.
+The [release workflow](../.github/workflows/release.yml) tests and builds at the same time, then publishes `Scoot.zip`.
 
-**The tag has to match `Info.plist`**: `v0.8` for `0.8`. The workflow doesn't check this. If they differ, Scoot offers the
-update but refuses to install it.
+**The tag has to match `Info.plist`**: `v0.8` for `0.8`. If they differ, nothing is published, because Scoot would refuse to
+install the update.
 
-## 2. Update the Homebrew cask
+## 2. Homebrew follows
 
-Do this as soon as the release is out. Until then, `brew install` gives people the old version.
+A workflow in the tap looks for a new release every hour and changes the cask's version and checksum. To have it look right
+away:
 
-1. Get the checksum of the published file:
-
-   ```sh
-   gh api repos/mihir-28/scoot/releases/latest --jq '.assets[] | select(.name == "Scoot.zip") | .digest'
-   ```
-
-2. In `Casks/scoot-app.rb`, change `version`, and `sha256` to the part after `sha256:`. Commit and push.
-3. Try it on a Mac:
-
-   ```sh
-   brew update
-   brew upgrade --cask mihir-28/tap/scoot-app
-   ```
+```sh
+gh workflow run update.yml -R mihir-28/homebrew-tap
+```
 
 Never replace `Scoot.zip` in a published release. The cask's checksum would no longer match. Publish a new version instead.
 

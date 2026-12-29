@@ -15,7 +15,7 @@ rm -rf "build.noindex/$name.app"; mkdir -p "$app/MacOS" "$app/Resources"
 # Keep this Mac's user name and folders out of the program.
 RUSTFLAGS="--remap-path-prefix=$HOME=/build" cargo build --release --quiet --manifest-path engine/Cargo.toml --target-dir $target $features &
 engine=$!
-swiftc -O -whole-module-optimization -parse-as-library -swift-version 5 -default-isolation MainActor \
+swiftc -O -whole-module-optimization -num-threads $(sysctl -n hw.ncpu) -parse-as-library -swift-version 5 -default-isolation MainActor \
   -target arm64-apple-macos26.0 -sdk $sdk app/Sources/*.swift -o "$app/MacOS/Scoot"
 wait $engine
 

@@ -1,0 +1,43 @@
+# Tests and builds Scoot in three parallel jobs. Releases run the same jobs before publishing.
+name: CI
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+jobs:
+  scoot:
+    # A pull request from this repository has already been tested as a push.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    name: ${{ matrix.name }}
+    runs-on: macos-26
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Engine tests, key: engine, run: ./test.sh engine }
+          - { name: App tests, key: app, run: ./test.sh app }
+          - { name: Build, key: build, run: ./build.sh && ditto -c -k --norsrc --noextattr --keepParent build.noindex/Scoot.app Scoot.zip }
+    steps:
+      - uses: actions/checkout@v5
+      # The engine's libraries rarely change, so they're compiled once and kept.
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+          key: ${{ matrix.key }}-${{ runner.arch }}-${{ hashFiles('engine/Cargo.lock', 'engine/Cargo.toml') }}
+      - run: ${{ matrix.run }}
+      - if: matrix.key == 'build'
+        uses: actions/upload-artifact@v5
+        with:
+          name: Scoot
+          path: Scoot.zip
+          if-no-files-found: error
+          retention-days: 7
