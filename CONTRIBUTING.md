@@ -36,7 +36,7 @@ on every push.
 | `app/Resources/` | The icon and `Info.plist`, which holds the version. |
 | `app/Tests/`, `engine/tests/` | Tests that drive the real code against pretend phones, honest and dishonest. |
 | `scripts/` | Build, test and release. Also draws the icon, and collects the licenses that ship with the app. |
-| `docs/` | The [guide](docs/guide.md), [privacy](docs/privacy.md), [how it works](docs/architecture.md), and [how to release a version](docs/releasing.md). |
+| `docs/` | The [guide](docs/guide.md), [privacy](docs/privacy.md), [how it works](docs/architecture.md), [how to release a version](docs/releasing.md), and [how versions are numbered](docs/versioning.md). |
 
 Before you change something, it helps to know that:
 

@@ -246,7 +246,7 @@ trouble in one can't take down the others.
 
 - [Build, test and contribute](CONTRIBUTING.md)
 - [How it works](docs/architecture.md): the design, the protocols, and what happens when things go wrong
-- [Release a version](docs/releasing.md)
+- [Release a version](docs/releasing.md), and [how versions are numbered](docs/versioning.md)
 
 Reports from phones other than the one above help most. [Open an issue](../../issues) with the model.
 
