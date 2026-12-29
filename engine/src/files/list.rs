@@ -144,7 +144,7 @@ async fn step_aside(hub: &Hub, session: &Session, cancel: &Cancel) -> Res<()> {
             turn = session.browsing.write() => drop(turn),
             () = cancel.wait() => return Err(Fault::Cancelled),
         }
-        if hub.transfers.available_permits() > 0 {
+        if hub.transfers.is_free() {
             return Ok(());
         }
         tokio::select! {

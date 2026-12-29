@@ -145,6 +145,9 @@ final class Engine {
     /// Pause or resume a copy. The helper says when it has really stopped.
     func pause(_ id: Int, _ on: Bool) { write([on ? "pause" : "resume": id]) }
 
+    /// Let a waiting copy go before the others.
+    func front(_ id: Int) { write(["front": id]) }
+
     func run(_ command: String, device: String, storage: Int, _ fields: [String: Any] = [:],
              update: @escaping (Message) -> Void = { _ in }, started: (Int) -> Void = { _ in }) async throws -> Outcome {
         lastID += 1

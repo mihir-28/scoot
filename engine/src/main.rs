@@ -45,13 +45,15 @@ struct Control {
     cancel: Option<u64>,
     pause: Option<u64>,
     resume: Option<u64>,
+    /// A waiting copy that should go before the others.
+    front: Option<u64>,
 }
 
 async fn run(hub: &Arc<Hub>, req: &Request, cancel: &Cancel) -> Res<Value> {
     let copying = matches!(req.what, What::Get { .. } | What::Put { .. });
     match req.what {
-        What::Get { .. } | What::Put { .. } => cancel.take_turn(&hub.transfers).await?,
-        What::Thumb { .. } => cancel.take_turn(&hub.thumbs).await?,
+        What::Get { .. } | What::Put { .. } => cancel.take_turn(hub.transfers.clone().wait(req.id)).await?,
+        What::Thumb { .. } => cancel.take_turn(hub.thumbs.clone().acquire_owned()).await?,
         _ => {}
     }
     cancel.check()?;
@@ -83,7 +85,11 @@ async fn run(hub: &Arc<Hub>, req: &Request, cancel: &Cancel) -> Res<Value> {
 type Running = Arc<Mutex<HashMap<u64, Arc<Cancel>>>>;
 
 fn handle_line(hub: &Arc<Hub>, running: &Running, line: &str) {
-    if let Ok(Control { cancel, pause, resume }) = serde_json::from_str(line)
+    let control = serde_json::from_str(line);
+    if let Ok(Control { front: Some(id), .. }) = control {
+        return hub.transfers.front(id);
+    }
+    if let Ok(Control { cancel, pause, resume, .. }) = control
         && let Some(id) = cancel.or(pause).or(resume)
     {
         if let Some(job) = running.lock().unwrap().get(&id) {

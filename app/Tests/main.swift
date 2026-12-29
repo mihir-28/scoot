@@ -352,6 +352,20 @@ func run() async throws {
     long.cancel()
     await until("and can still be cancelled") { browser.active.isEmpty }
 
+    // Choose which of the waiting copies goes next.
+    let slow = browser.copyToMac([item("big.mov")], to: mac)!
+    await until("a third big copy moves") { slow.bytes > 0 }
+    var order: [String] = []
+    let later = browser.copyToMac([item("one.txt")], to: mac) { _ in order.append("later") }!
+    let sooner = browser.copyToMac([item("two.txt")], to: mac) { _ in order.append("sooner") }!
+    await until("two more wait") { later.waiting && sooner.waiting }
+    try await Task.sleep(for: .milliseconds(200))
+    browser.doNext(sooner)
+    check(browser.active.map(\.id) == [slow.id, sooner.id, later.id], "one can be put before the other")
+    slow.cancel()
+    await until("and goes first") { order == ["sooner", "later"] }
+    await until("then all is done") { browser.active.isEmpty }
+
     // Move around.
     browser.open(item("DCIM"))
     await until("opens a folder") { Set(browser.items.map(\.name)) == ["Best", "Album"] }

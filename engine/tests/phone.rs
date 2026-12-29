@@ -559,6 +559,31 @@ fn a_paused_copy_to_the_phone_can_be_resumed_or_cancelled() {
 }
 
 #[test]
+fn a_waiting_copy_can_go_first_or_be_dropped() {
+    let mut rig = Rig::new(|p| {
+        sparse(p.join("big.mov"), 6 << 30);
+        for name in ["a", "b", "c"] {
+            fs::write(p.join(name), name).unwrap();
+        }
+    });
+    let mac = rig.mac.path().to_path_buf();
+    let ids = ["big.mov", "a", "b", "c"].map(|name| rig.find(name));
+    let [big, a, b, c] = ids.map(|item| rig.ask(json!({"cmd": "get", "items": [{"id": item}], "dest": mac})));
+    rig.wait_for_progress(big);
+    std::thread::sleep(Duration::from_millis(200));
+    writeln!(rig.stdin, "{}", json!({"front": c})).unwrap();
+    writeln!(rig.stdin, "{}", json!({"cancel": b})).unwrap();
+    let (answer, before) = rig.answer(b);
+    assert_eq!(answer["cancelled"], true, "{answer}");
+    assert!(before.iter().all(|e| e["type"] != "done"), "the big copy ended too soon to tell");
+    writeln!(rig.stdin, "{}", json!({"cancel": big})).unwrap();
+    let (answer, before) = rig.answer(a);
+    assert_eq!(answer["type"], "done", "{answer}");
+    assert!(before.iter().any(|e| e["id"] == c && e["type"] == "done"), "c goes before a");
+    assert_eq!(tree(&mac), ["a", "c"]);
+}
+
+#[test]
 fn reads_the_whole_phone_and_says_what_it_could_not() {
     let fill = |p: &Path| {
         fs::create_dir_all(p.join("A/B/.hidden")).unwrap();

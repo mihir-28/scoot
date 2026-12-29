@@ -23,6 +23,9 @@ import Observation
     func cancel() { if let stop { stop() } else { task?.cancel() } }
     /// Set for copies that can be paused, which are the ones over the cable.
     @ObservationIgnored var hold: ((Bool) -> Void)?
+    /// Lets it go before the others that wait. Set for the same copies.
+    @ObservationIgnored var next: (() -> Void)?
+    var waiting: Bool { state == .active && next != nil && !started && !wantsPause }
     /// What the person asked for. The phone finishes the bit it's on first.
     private(set) var wantsPause = false
     var held = false

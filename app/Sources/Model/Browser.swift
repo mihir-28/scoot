@@ -522,6 +522,7 @@ import SwiftUI
                     if $0.type == "saved" { $0.item.map(saved) } else { transfer.update($0) }
                 } started: { id in
                     transfer.hold = { [engine] in engine.pause(id, $0) }
+                    transfer.next = { [engine] in engine.front(id) }
                 }
                 transfer.outcome = outcome
                 if let reveal { transfer.outcome.paths = [reveal.path] }
@@ -552,6 +553,14 @@ import SwiftUI
         where (path as NSString).lastPathComponent.hasPrefix(".mtp-\(crashed)-") {
             try? FileManager.default.removeItem(atPath: path)
         }
+    }
+
+    /// Put a waiting copy before the others that wait.
+    func doNext(_ transfer: Transfer) {
+        guard transfer.waiting, let from = transfers.firstIndex(where: { $0 === transfer }),
+              let to = transfers.firstIndex(where: \.waiting) else { return }
+        transfer.next?()
+        transfers.insert(transfers.remove(at: from), at: to)
     }
 
     /// Add one that is run from elsewhere, such as a phone sending over Wi-Fi.

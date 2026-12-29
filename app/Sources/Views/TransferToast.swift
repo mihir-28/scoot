@@ -7,6 +7,7 @@ struct TransferToast: View {
     let browser: Browser
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingProblems = false
+    @State private var showingAll = false
     @State private var hovering = false
     /// The copy that has been on show long enough.
     @State private var seen: UUID?
@@ -26,7 +27,7 @@ struct TransferToast: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             if let transfer = current {
-                let small = transfer.state == .active && transfer.started && seen == transfer.id && !hovering
+                let small = transfer.state == .active && transfer.started && seen == transfer.id && !hovering && !showingAll
                 toast(transfer, small)
                     .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
                     .id(transfer.id)
@@ -36,6 +37,9 @@ struct TransferToast: View {
                     }
             }
         }
+        // On the outside, so it stays open when another copy gets its turn.
+        .popover(isPresented: $showingAll, arrowEdge: .bottom) { all }
+        .onChange(of: browser.active.isEmpty) { _, none in if none { showingAll = false } }
         .padding(.top, top)
         .padding(.trailing, 16)
         .animation(.smooth(duration: 0.35), value: current?.id)
@@ -121,9 +125,46 @@ struct TransferToast: View {
         if t.canPause {
             icon(t.wantsPause ? "Resume" : "Pause", t.wantsPause ? "play.fill" : "pause.fill") { t.pause(!t.wantsPause) }
         }
+        if browser.active.count > 1 { icon("Show all copies", "list.bullet") { showingAll = true } }
         icon(t.state == .active ? "Cancel" : "Dismiss", "xmark") {
             if t.state == .active { t.cancel() } else { browser.dismiss(t) }
         }
+    }
+
+    /// Every copy that isn't finished, in the order they'll go.
+    private var all: some View {
+        ScrollView {
+            VStack(spacing: 10) {
+                ForEach(browser.active) { t in
+                    HStack(spacing: 2) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(t.label).lineLimit(1).truncationMode(.middle)
+                            Text(status(t)).font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityElement(children: .combine)
+                        if t.waiting, browser.active.first(where: \.waiting) !== t {
+                            icon("Do Next", "arrow.up.to.line") { browser.doNext(t) }.accessibilityLabel("Do \(t.label) next")
+                        }
+                        if t.canPause {
+                            icon(t.wantsPause ? "Resume" : "Pause", t.wantsPause ? "play.fill" : "pause.fill") { t.pause(!t.wantsPause) }
+                                .accessibilityLabel("\(t.wantsPause ? "Resume" : "Pause") \(t.label)")
+                        }
+                        icon("Cancel", "xmark") { t.cancel() }.accessibilityLabel("Cancel \(t.label)")
+                    }
+                }
+            }
+            .padding(16)
+        }
+        .frame(width: 340)
+        .frame(maxHeight: 300)
+    }
+
+    private func status(_ t: Transfer) -> String {
+        let place = t.toMac ? "To the Mac" : "To the phone"
+        if t.wantsPause { return place + ", paused" }
+        guard t.started, let fraction = t.fraction else { return place + (t.started ? "" : ", waiting") }
+        return place + ", " + fraction.formatted(.percent.precision(.fractionLength(0)))
     }
 
     private func icon(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {

@@ -72,6 +72,8 @@ Searching covers names, not what's inside files.
 ## Copying
 
 - One copy runs at a time and the others wait. Pause one with ⇧⌘P to let the next go first.
+- When several are waiting, click the list button in the progress note to see them all. There you can pause or cancel any of
+  them, or choose **Do Next**. Copies over Wi-Fi don't wait in this line.
 - Pausing doesn't survive quitting. A stopped backup carries on from the files it had finished. Other copies start again.
 - **If something is there already**, Scoot asks. **Skip What's There** leaves out files with the same name and size and fills
   up folders you copied before. **Keep Both** gives the new one a number: `photo 2.jpg`. Neither replaces anything. Dragging to

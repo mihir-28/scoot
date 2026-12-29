@@ -285,7 +285,7 @@ The two talk in **JSON, one message per line**: requests on the engine's stdin, 
 → {"id": 7, "cmd": "list", "device": "14100000", "storage": 65537, "parent": null}
 ← {"type": "items", "id": 7, "total": 38, "items": [{"id": 21, "name": "DCIM", "folder": true, "size": 0, "modified": 1798260000}]}
 ← {"type": "done", "id": 7, "result": {"skipped": 0}}
-→ {"cancel": 7}      // or "pause", then "resume"
+→ {"cancel": 7}      // or "pause", then "resume". "front" lets a waiting copy go next
 ```
 
 | Command | What it does |

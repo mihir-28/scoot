@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::{Notify, OwnedSemaphorePermit, RwLock, Semaphore, mpsc::UnboundedSender, watch};
+use tokio::sync::{Notify, RwLock, Semaphore, mpsc::UnboundedSender, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, timeout};
 
@@ -74,6 +74,65 @@ impl Fault {
     }
 }
 
+/// Copies go one at a time, since a phone handles parallel copies badly. The others wait here in order.
+#[derive(Default)]
+pub struct Line {
+    state: Mutex<Queue>,
+    moved: Notify,
+}
+#[derive(Default)]
+struct Queue {
+    busy: bool,
+    waiting: Vec<u64>,
+}
+/// Being first. Dropping it lets the next one go.
+pub struct Turn(Arc<Line>);
+impl Drop for Turn {
+    fn drop(&mut self) {
+        self.0.state.lock().unwrap().busy = false;
+        self.0.moved.notify_waiters();
+    }
+}
+/// A place in the line, given up when dropped.
+struct Spot<'a>(&'a Line, u64);
+impl Drop for Spot<'_> {
+    fn drop(&mut self) {
+        self.0.state.lock().unwrap().waiting.retain(|id| *id != self.1);
+        self.0.moved.notify_waiters();
+    }
+}
+impl Line {
+    pub async fn wait(self: Arc<Self>, id: u64) -> Turn {
+        self.state.lock().unwrap().waiting.push(id);
+        let _spot = Spot(&self, id);
+        loop {
+            // Made before looking, so a change in between isn't missed.
+            let moved = self.moved.notified();
+            {
+                let mut queue = self.state.lock().unwrap();
+                if !queue.busy && queue.waiting.first() == Some(&id) {
+                    queue.busy = true;
+                    return Turn(self.clone());
+                }
+            }
+            moved.await;
+        }
+    }
+    /// Let this one go next, if it's still waiting.
+    pub fn front(&self, id: u64) {
+        let mut queue = self.state.lock().unwrap();
+        if let Some(at) = queue.waiting.iter().position(|w| *w == id) {
+            queue.waiting[..=at].rotate_right(1);
+            drop(queue);
+            self.moved.notify_waiters();
+        }
+    }
+    pub fn is_free(&self) -> bool {
+        let queue = self.state.lock().unwrap();
+        !queue.busy && queue.waiting.is_empty()
+    }
+}
+
 /// Stops or pauses one request.
 #[derive(Default)]
 pub struct Cancel {
@@ -81,7 +140,7 @@ pub struct Cancel {
     wake: Notify,
     paused: watch::Sender<bool>,
     /// A copy's place at the front of the line. Given up while paused, so the next copy can go.
-    turn: Mutex<Option<OwnedSemaphorePermit>>,
+    turn: Mutex<Option<Box<dyn Send>>>,
 }
 impl Cancel {
     pub fn cancel(&self) {
@@ -99,12 +158,12 @@ impl Cancel {
     pub fn pause(&self, on: bool) {
         self.paused.send_replace(on);
     }
-    pub async fn take_turn(&self, line: &Arc<Semaphore>) -> Res<()> {
+    pub async fn take_turn<T: Send + 'static>(&self, line: impl Future<Output = T>) -> Res<()> {
         let turn = tokio::select! {
-            turn = line.clone().acquire_owned() => turn.ok(),
+            turn = line => turn,
             () = self.wait() => return Err(Fault::Cancelled),
         };
-        *self.turn.lock().unwrap() = turn;
+        *self.turn.lock().unwrap() = Some(Box::new(turn));
         Ok(())
     }
     /// If paused, wait here until resumed. Only call this while nothing is under way on the phone,
@@ -127,7 +186,7 @@ impl Cancel {
                 }
             }
             if !*paused.borrow() {
-                self.take_turn(&hub.transfers).await?;
+                self.take_turn(hub.transfers.clone().wait(id)).await?;
             }
         }
         hub.send(json!({"type": "resumed", "id": id}));
@@ -231,15 +290,14 @@ struct Phone {
 pub struct Hub {
     out: UnboundedSender<Value>,
     phones: Mutex<BTreeMap<String, Phone>>,
-    /// One copy at a time: a phone handles parallel copies badly.
-    pub transfers: Arc<Semaphore>,
+    pub transfers: Arc<Line>,
     /// A few thumbnails at a time, so ones scrolled past can still be dropped.
     pub thumbs: Arc<Semaphore>,
 }
 
 impl Hub {
     pub fn new(out: UnboundedSender<Value>) -> Arc<Self> {
-        Arc::new(Self { out, phones: Mutex::default(), transfers: Arc::new(Semaphore::new(1)), thumbs: Arc::new(Semaphore::new(2)) })
+        Arc::new(Self { out, phones: Mutex::default(), transfers: Arc::default(), thumbs: Arc::new(Semaphore::new(2)) })
     }
 
     pub fn send(&self, value: Value) {
@@ -534,6 +592,35 @@ mod tests {
             }
         };
         assert!(s.patient(STALL, work).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn the_line_can_be_reordered_and_left() {
+        let line = Arc::new(Line::default());
+        let first = line.clone().wait(1).await;
+        let (tx, mut went) = tokio::sync::mpsc::unbounded_channel();
+        let mut waiting = Vec::new();
+        for id in 2..=5 {
+            let (line, tx) = (line.clone(), tx.clone());
+            waiting.push(tokio::spawn(async move {
+                let _turn = line.wait(id).await;
+                let _ = tx.send(id);
+            }));
+            tokio::task::yield_now().await;
+        }
+        drop(tx);
+        line.front(4);
+        line.front(99);
+        waiting[1].abort();
+        let _ = (&mut waiting[1]).await;
+        assert!(!line.is_free() && went.try_recv().is_err(), "nobody goes before the first is done");
+        drop(first);
+        let mut order = Vec::new();
+        while let Some(id) = went.recv().await {
+            order.push(id);
+        }
+        assert_eq!(order, [4, 2, 5]);
+        assert!(line.is_free());
     }
 
     #[test]
