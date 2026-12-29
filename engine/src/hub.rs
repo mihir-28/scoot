@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::{Notify, RwLock, Semaphore, mpsc::UnboundedSender};
+use tokio::sync::{Notify, OwnedSemaphorePermit, RwLock, Semaphore, mpsc::UnboundedSender, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, timeout};
 
@@ -74,10 +74,14 @@ impl Fault {
     }
 }
 
+/// Stops or pauses one request.
 #[derive(Default)]
 pub struct Cancel {
     pub token: CancelToken,
     wake: Notify,
+    paused: watch::Sender<bool>,
+    /// A copy's place at the front of the line. Given up while paused, so the next copy can go.
+    turn: Mutex<Option<OwnedSemaphorePermit>>,
 }
 impl Cancel {
     pub fn cancel(&self) {
@@ -91,6 +95,43 @@ impl Cancel {
         while !self.token.is_cancelled() {
             self.wake.notified().await;
         }
+    }
+    pub fn pause(&self, on: bool) {
+        self.paused.send_replace(on);
+    }
+    pub async fn take_turn(&self, line: &Arc<Semaphore>) -> Res<()> {
+        let turn = tokio::select! {
+            turn = line.clone().acquire_owned() => turn.ok(),
+            () = self.wait() => return Err(Fault::Cancelled),
+        };
+        *self.turn.lock().unwrap() = turn;
+        Ok(())
+    }
+    /// If paused, wait here until resumed. Only call this while nothing is under way on the phone,
+    /// which is then free for everything else.
+    pub async fn hold(&self, hub: &Hub, session: &Session, id: u64) -> Res<()> {
+        let mut paused = self.paused.subscribe();
+        if !*paused.borrow_and_update() {
+            return Ok(());
+        }
+        hub.send(json!({"type": "paused", "id": id}));
+        while *paused.borrow_and_update() {
+            self.turn.lock().unwrap().take();
+            tokio::select! {
+                _ = paused.changed() => {}
+                () = self.wait() => return Err(Fault::Cancelled),
+                () = sleep(Duration::from_secs(1)) => {
+                    if !hub.has(session) {
+                        return Err(Fault::Mtp(Error::Disconnected));
+                    }
+                }
+            }
+            if !*paused.borrow() {
+                self.take_turn(&hub.transfers).await?;
+            }
+        }
+        hub.send(json!({"type": "resumed", "id": id}));
+        Ok(())
     }
 }
 
@@ -191,14 +232,14 @@ pub struct Hub {
     out: UnboundedSender<Value>,
     phones: Mutex<BTreeMap<String, Phone>>,
     /// One copy at a time: a phone handles parallel copies badly.
-    pub transfers: Semaphore,
+    pub transfers: Arc<Semaphore>,
     /// A few thumbnails at a time, so ones scrolled past can still be dropped.
-    pub thumbs: Semaphore,
+    pub thumbs: Arc<Semaphore>,
 }
 
 impl Hub {
     pub fn new(out: UnboundedSender<Value>) -> Arc<Self> {
-        Arc::new(Self { out, phones: Mutex::default(), transfers: Semaphore::new(1), thumbs: Semaphore::new(2) })
+        Arc::new(Self { out, phones: Mutex::default(), transfers: Arc::new(Semaphore::new(1)), thumbs: Arc::new(Semaphore::new(2)) })
     }
 
     pub fn send(&self, value: Value) {
@@ -431,6 +472,12 @@ impl Hub {
             .get(key)
             .and_then(|p| p.session.clone())
             .ok_or(Fault::Mtp(Error::Disconnected))
+    }
+
+    /// Whether this connection is still the one in use.
+    fn has(&self, session: &Session) -> bool {
+        let phones = self.phones.lock().unwrap();
+        phones.values().any(|p| p.session.as_deref().is_some_and(|s| std::ptr::eq(s, session)))
     }
 
     /// Drop a dead connection and open a new one, if the phone is still plugged in.

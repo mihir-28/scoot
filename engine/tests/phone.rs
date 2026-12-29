@@ -134,6 +134,31 @@ fn sparse(path: PathBuf, size: u64) {
     f.set_len(size).unwrap();
 }
 
+/// A big file with something different in every part, so a piece lost or sent twice would show.
+fn landmarks(path: &Path, size: u64) {
+    use std::os::unix::fs::FileExt;
+    let f = fs::File::create(path).unwrap();
+    f.set_len(size).unwrap();
+    for at in (0..size - 8).step_by(1_000_003) {
+        f.write_all_at(&at.to_le_bytes(), at).unwrap();
+    }
+}
+
+fn same(a: &Path, b: &Path) -> bool {
+    use std::io::Read;
+    let (mut a, mut b) = (fs::File::open(a).unwrap(), fs::File::open(b).unwrap());
+    let (mut x, mut y) = (vec![0; 4 << 20], vec![0; 4 << 20]);
+    let mut left = a.metadata().unwrap().len();
+    while left > 0 {
+        let n = left.min(x.len() as u64) as usize;
+        if b.read_exact(&mut y[..n]).is_err() || a.read_exact(&mut x[..n]).is_err() || x[..n] != y[..n] {
+            return false;
+        }
+        left -= n as u64;
+    }
+    b.read(&mut y).unwrap() == 0
+}
+
 #[test]
 fn shows_every_file() {
     let mut rig = Rig::new(|p| {
@@ -423,4 +448,104 @@ fn a_changing_phone_never_passes_for_an_empty_one() {
     pause.store(STOP, Ordering::Relaxed);
     churn.join().unwrap();
     assert!(whole >= 26, "only {whole} of 32 searches finished");
+}
+
+/// Everything from now on until this kind of event for this request.
+fn wait_for(rig: &Rig, id: u64, kind: &str) -> Vec<Value> {
+    let mut seen = Vec::new();
+    loop {
+        let e = rig.event();
+        let found = e["id"] == id && e["type"] == kind;
+        assert!(found || e["id"] != id || (e["type"] != "error" && e["type"] != "done"), "no {kind}: {e}");
+        seen.push(e);
+        if found {
+            return seen;
+        }
+    }
+}
+
+#[test]
+fn a_paused_copy_to_the_mac_waits_lets_others_go_and_finishes_whole() {
+    let mut rig = Rig::new(|p| {
+        landmarks(&p.join("big.mov"), 1 << 30);
+        fs::write(p.join("small.txt"), b"small").unwrap();
+    });
+    let (big, small, mac) = (rig.find("big.mov"), rig.find("small.txt"), rig.mac.path().to_path_buf());
+    let copy = rig.ask(json!({"cmd": "get", "items": [{"id": big}], "dest": mac}));
+    rig.wait_for_progress(copy);
+    writeln!(rig.stdin, "{}", json!({"pause": copy})).unwrap();
+    wait_for(&rig, copy, "paused");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(rig.events.try_iter().all(|e| e["id"] != copy), "it moved while paused");
+    // Another copy doesn't have to wait behind it, and folders still open.
+    rig.done(json!({"cmd": "get", "items": [{"id": small}], "dest": mac}));
+    assert_eq!(rig.list(None).len(), 2);
+    writeln!(rig.stdin, "{}", json!({"resume": copy})).unwrap();
+    let (answer, _) = rig.answer(copy);
+    assert_eq!(answer["result"]["copied"], 1, "{answer}");
+    assert!(same(&mac.join("big.mov"), &rig.phone.path().join("big.mov")));
+}
+
+#[test]
+fn a_paused_copy_to_the_phone_can_be_resumed_or_cancelled() {
+    let mut rig = Rig::new(|_| {});
+    let from = rig.mac.path().join("film.mp4");
+    landmarks(&from, 2 << 30);
+    for finish in [true, false] {
+        let copy = rig.ask(json!({"cmd": "put", "paths": [from]}));
+        rig.wait_for_progress(copy);
+        writeln!(rig.stdin, "{}", json!({"pause": copy})).unwrap();
+        wait_for(&rig, copy, "paused");
+        writeln!(rig.stdin, "{}", json!({if finish { "resume" } else { "cancel" }: copy})).unwrap();
+        let (answer, _) = rig.answer(copy);
+        assert_eq!(answer["type"], if finish { "done" } else { "error" }, "{answer}");
+    }
+    assert_eq!(tree(rig.phone.path()), ["film.mp4"], "the cancelled one leaves nothing");
+    assert!(same(&from, &rig.phone.path().join("film.mp4")));
+}
+
+#[test]
+fn reads_the_whole_phone_and_says_what_it_could_not() {
+    let fill = |p: &Path| {
+        fs::create_dir_all(p.join("A/B/.hidden")).unwrap();
+        for name in ["top.txt", "A/a.txt", "A/B/b.txt", "A/B/.hidden/c.txt", "A/B/bad.jpg"] {
+            fs::write(p.join(name), name).unwrap();
+        }
+    };
+    let mut rig = Rig::with(fill, Some("A/B/bad.jpg"));
+    let id = rig.ask(json!({"cmd": "walk"}));
+    let (answer, events) = rig.answer(id);
+    assert_eq!(answer["type"], "done", "{answer}");
+    let mut found: Vec<_> = events
+        .iter()
+        .filter(|e| e["id"] == id)
+        .map(|e| {
+            let names: Vec<_> = e["items"].as_array().unwrap().iter().map(|i| i["name"].as_str().unwrap()).collect();
+            (e["folder"].as_str().unwrap(), e["parent"].is_null(), names.len(), e["missed"] == true)
+        })
+        .collect();
+    found.sort();
+    // The pretend phone lists the top folder by listing everything, so that one is unsure as well.
+    found[0].3 = false;
+    assert_eq!(found, [("", true, 2, false), ("A", false, 2, false), ("A/B", false, 2, true), ("A/B/.hidden", false, 1, false)]);
+}
+
+#[test]
+fn reading_the_phone_waits_for_a_copy() {
+    let mut rig = Rig::new(|p| {
+        sparse(p.join("big.mov"), 6 << 30);
+        fs::create_dir(p.join("A")).unwrap();
+    });
+    let (big, mac) = (rig.find("big.mov"), rig.mac.path().to_path_buf());
+    let copy = rig.ask(json!({"cmd": "get", "items": [{"id": big}], "dest": mac}));
+    rig.wait_for_progress(copy);
+    let walk = rig.ask(json!({"cmd": "walk"}));
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(400) {
+        let e = rig.event();
+        assert!(e["id"] != walk, "it read while copying: {e}");
+        assert!(e["type"] != "done", "the copy ended too soon to tell");
+    }
+    writeln!(rig.stdin, "{}", json!({"cancel": copy})).unwrap();
+    wait_for(&rig, walk, "done");
 }

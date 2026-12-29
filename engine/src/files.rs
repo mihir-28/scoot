@@ -4,14 +4,16 @@ use crate::{clock, names};
 use bytes::Bytes;
 use mtp_rs::mtp::{
     ByteRange, DownloadPacing, Error, ListingItem, NewObjectInfo, ObjectHandle, ObjectInfo, Storage,
-    UploadPacing,
+    UploadError, UploadPacing,
 };
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::ffi::CString;
+use std::future::Future;
 use std::ops::ControlFlow;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::pin::pin;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
@@ -19,7 +21,7 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 /// The phone answers an upload only once it has stored the file, which a slow card can drag out.
 const STORING: Duration = Duration::from_secs(180);
 /// Files below this are sent in one piece, which lets phones keep their original date. Bigger
-/// ones go in short bursts so browsing still works meanwhile.
+/// ones go in short bursts, so browsing still works meanwhile and they can be paused.
 const ONE_PIECE: u64 = 64 << 20;
 /// How long a copy may hold the phone before anything else gets a turn.
 const BURST: Duration = Duration::from_millis(500);
@@ -41,7 +43,7 @@ fn download_pacing() -> DownloadPacing {
 }
 #[cfg(feature = "virtual-device")]
 fn upload_pacing() -> UploadPacing {
-    UploadPacing::FixedWindow((BURST.as_millis() as u32) * 32_000)
+    UploadPacing::FixedWindow(16 << 20)
 }
 
 fn handle(id: Option<u64>) -> Option<ObjectHandle> {
@@ -188,6 +190,60 @@ async fn media_in(session: &Session, storage: &Storage, folder: ObjectHandle, pa
         // Chat apps keep thousands of stickers, which nobody thinks of as photos.
         } else if !o.filename.to_lowercase().contains("sticker") {
             folders.push((o.handle, format!("{path}/{}", o.filename)));
+        }
+    })
+    .await?;
+    Ok((items, folders, skipped))
+}
+
+/// Everything on the phone, folder by folder from the top. It can take a while, so it steps aside for
+/// whatever else the phone is asked to do.
+pub async fn walk(hub: &Hub, session: &Session, id: u64, storage: u64, cancel: &Cancel) -> Res<Value> {
+    let storage = session.storage(storage).await?;
+    let (mut visited, mut todo) = (HashSet::new(), VecDeque::from([(None, String::new())]));
+    while let Some((folder, path)) = todo.pop_front() {
+        step_aside(hub, session, cancel).await?;
+        if folder.is_some_and(|f| !visited.insert(f)) {
+            continue;
+        }
+        let found: Res<_> = async { Ok(steady!(all_in(session, &storage, folder, &path, cancel))) }.await;
+        // Say which folders couldn't be read, so nobody trusts their size.
+        let (items, folders, missed) = match found {
+            Ok(Some((items, folders, unread))) => (items, folders, unread > 0),
+            Err(e) if e.ends_batch() => return Err(e),
+            Ok(None) | Err(_) => (vec![], vec![], true),
+        };
+        todo.extend(folders.into_iter().map(|(folder, path)| (Some(folder), path)));
+        hub.send(json!({"type": "items", "id": id, "items": items, "folder": path,
+                        "parent": folder.map(|f| f.0), "missed": missed}));
+    }
+    Ok(json!({}))
+}
+
+/// Wait until nobody is copying or waiting to see something.
+async fn step_aside(hub: &Hub, session: &Session, cancel: &Cancel) -> Res<()> {
+    loop {
+        tokio::select! {
+            turn = session.browsing.write() => drop(turn),
+            () = cancel.wait() => return Err(Fault::Cancelled),
+        }
+        if hub.transfers.available_permits() > 0 {
+            return Ok(());
+        }
+        tokio::select! {
+            () = tokio::time::sleep(Duration::from_millis(200)) => {}
+            () = cancel.wait() => return Err(Fault::Cancelled),
+        }
+    }
+}
+
+async fn all_in(session: &Session, storage: &Storage, folder: Option<ObjectHandle>, path: &str, cancel: &Cancel) -> Res<Media> {
+    let (mut items, mut folders) = (Vec::new(), Vec::new());
+    let skipped = children(session, storage, folder, cancel, |o, _| {
+        items.push(item(&o));
+        if o.is_folder() {
+            let inside = if path.is_empty() { o.filename.clone() } else { format!("{path}/{}", o.filename) };
+            folders.push((o.handle, inside));
         }
     })
     .await?;
@@ -516,6 +572,7 @@ async fn fetch(
     let mut got = 0u64;
     loop {
         if !download.holds_session() {
+            cancel.hold(meter.hub, session, meter.id).await?;
             // Between bursts: let any folder being opened finish loading first.
             tokio::select! {
                 turn = session.browsing.write() => drop(turn),
@@ -643,6 +700,7 @@ pub async fn put(
     let (mut before, mut copied) = (0, 0);
     for (i, file) in files.iter().enumerate() {
         cancel.check()?;
+        cancel.hold(hub, session, id).await?;
         meter.file(i + 1, &file.name);
         let at = file.folder.map(|f| made[f]).or(handle(parent));
         match send(session, &storage, at, file, before, &meter, cancel).await {
@@ -665,7 +723,7 @@ async fn send(
     meter: &Meter<'_>,
     cancel: &Cancel,
 ) -> Res<()> {
-    let source = tokio::fs::File::open(&file.path).await?;
+    let mut source = tokio::fs::File::open(&file.path).await?;
     let modified = source.metadata().await?.modified().ok();
     let mut info = NewObjectInfo::file(&file.name, file.size);
     if let Some(date) = modified
@@ -674,42 +732,10 @@ async fn send(
     {
         info = info.with_modified(date);
     }
-    // Never send more than was promised, even if the file is still growing.
-    let data = Box::pin(futures::stream::try_unfold(source.take(file.size), |mut source| async move {
-        let mut buffer = vec![0; 256 << 10];
-        let n = source.read(&mut buffer).await?;
-        buffer.truncate(n);
-        Ok::<_, std::io::Error>((n > 0).then(|| (Bytes::from(buffer), source)))
-    }));
-    let pacing = if file.size < ONE_PIECE {
-        UploadPacing::HeldOpen
+    let new = if file.size < ONE_PIECE {
+        send_whole(session, storage, parent, info, source, file.size, before, meter, cancel).await?
     } else {
-        upload_pacing()
-    };
-    let work = storage.upload_with_pacing(parent, info, data, pacing, |p| {
-        session.touch();
-        meter.at(before + p.bytes_transferred);
-        if cancel.token.is_cancelled() { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
-    });
-    let sent = {
-        let mut work = Box::pin(session.patient(STORING, work));
-        tokio::select! {
-            sent = &mut work => sent?,
-            // Let it stop cleanly. If it can't, dropping it also cleans up.
-            () = cancel.wait() => match tokio::time::timeout(Duration::from_secs(8), &mut work).await {
-                Ok(sent) => sent?,
-                Err(_) => return Err(Fault::Cancelled),
-            },
-        }
-    };
-    let new = match sent {
-        Ok(new) => new,
-        Err(e) => {
-            if let Some(partial) = e.partial {
-                let _ = session.patient(STALL, storage.delete(partial)).await;
-            }
-            return Err(if cancel.token.is_cancelled() { Fault::Cancelled } else { e.source.into() });
-        }
+        send_in_bursts(session, storage, parent, info, &mut source, file.size, before, meter, cancel).await?
     };
     // Trust, but check: the phone must report the size that was sent.
     let mut stored = 0;
@@ -722,6 +748,115 @@ async fn send(
     }
     let _ = session.patient(STALL, storage.delete(new)).await;
     Err(Fault::Said(format!("Only {stored} of {} bytes were stored.", file.size)))
+}
+
+/// Remove what a failed upload left on the phone.
+async fn undo(session: &Session, storage: &Storage, e: UploadError, cancel: &Cancel) -> Fault {
+    if let Some(partial) = e.partial {
+        let _ = session.patient(STALL, storage.delete(partial)).await;
+    }
+    if cancel.token.is_cancelled() { Fault::Cancelled } else { e.source.into() }
+}
+
+/// Wait for the phone to take something, but not for long once cancelled. Dropping it cleans up too.
+async fn unless_cancelled<T>(session: &Session, cancel: &Cancel, work: impl Future<Output = T>) -> Res<T> {
+    let mut work = pin!(session.patient(STORING, work));
+    tokio::select! {
+        done = &mut work => done,
+        () = cancel.wait() => tokio::time::timeout(Duration::from_secs(8), &mut work).await.unwrap_or(Err(Fault::Cancelled)),
+    }
+}
+
+/// Between bursts the phone is free, so that's when a copy can be paused or cancelled, and when
+/// folders being opened get their turn.
+#[expect(clippy::too_many_arguments)]
+async fn send_in_bursts(
+    session: &Session,
+    storage: &Storage,
+    parent: Option<ObjectHandle>,
+    info: NewObjectInfo,
+    source: &mut tokio::fs::File,
+    size: u64,
+    before: u64,
+    meter: &Meter<'_>,
+    cancel: &Cancel,
+) -> Res<ObjectHandle> {
+    let mut upload = match unless_cancelled(session, cancel, storage.start_upload(parent, info, upload_pacing())).await? {
+        Ok(upload) => upload,
+        Err(e) => return Err(undo(session, storage, e, cancel).await),
+    };
+    let mut sent = 0;
+    let trouble = loop {
+        if !upload.holds_session() {
+            if let Err(e) = cancel.hold(meter.hub, session, meter.id).await {
+                break e;
+            }
+            tokio::select! {
+                turn = session.browsing.write() => drop(turn),
+                () = cancel.wait() => break Fault::Cancelled,
+            }
+        }
+        if cancel.token.is_cancelled() {
+            break Fault::Cancelled;
+        }
+        // Bursts are whole megabytes, so pieces of this size end exactly where a burst does. A
+        // piece crossing into the next burst would leave no moment to pause.
+        // Never send more than was promised, even if the file is still growing.
+        let mut buffer = vec![0; (size - sent).min(256 << 10) as usize];
+        match source.read(&mut buffer).await {
+            Ok(0) => break Fault::Said("The file changed while it was being copied.".into()),
+            Ok(n) => buffer.truncate(n),
+            Err(e) => break e.into(),
+        }
+        sent += buffer.len() as u64;
+        match unless_cancelled(session, cancel, upload.write_chunk(Bytes::from(buffer))).await? {
+            Ok(()) => meter.at(before + sent),
+            Err(e) => return Err(undo(session, storage, e, cancel).await),
+        }
+        if sent == size {
+            return match unless_cancelled(session, cancel, upload.finish()).await? {
+                Ok(new) => Ok(new),
+                Err(e) => Err(undo(session, storage, e, cancel).await),
+            };
+        }
+    };
+    if !trouble.ends_session()
+        && let Ok(Some(partial)) = session.patient(STALL, upload.cancel()).await
+    {
+        let _ = session.patient(STALL, storage.delete(partial)).await;
+    }
+    Err(trouble)
+}
+
+/// Small files go in one piece, which lets phones keep their original date.
+#[expect(clippy::too_many_arguments)]
+async fn send_whole(
+    session: &Session,
+    storage: &Storage,
+    parent: Option<ObjectHandle>,
+    info: NewObjectInfo,
+    source: tokio::fs::File,
+    size: u64,
+    before: u64,
+    meter: &Meter<'_>,
+    cancel: &Cancel,
+) -> Res<ObjectHandle> {
+    // Never send more than was promised, even if the file is still growing.
+    let data = Box::pin(futures::stream::try_unfold(source.take(size), |mut source| async move {
+        let mut buffer = vec![0; 256 << 10];
+        let n = source.read(&mut buffer).await?;
+        buffer.truncate(n);
+        Ok::<_, std::io::Error>((n > 0).then(|| (Bytes::from(buffer), source)))
+    }));
+    let work = storage.upload_with_pacing(parent, info, data, UploadPacing::HeldOpen, |p| {
+        session.touch();
+        meter.at(before + p.bytes_transferred);
+        if cancel.token.is_cancelled() { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
+    });
+    match unless_cancelled(session, cancel, work).await? {
+        Ok(new) => Ok(new),
+        Err(e) => Err(undo(session, storage, e, cancel).await),
+    }
 }
 
 // MARK: Edits

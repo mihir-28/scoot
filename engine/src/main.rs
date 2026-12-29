@@ -28,6 +28,8 @@ struct Request {
 enum What {
     List { storage: u64, parent: Option<u64> },
     Gather { storage: u64, roots: Vec<String> },
+    /// Read the whole phone, for searching and folder sizes.
+    Walk { storage: u64 },
     Thumb { storage: u64, item: u64, dest: PathBuf },
     Get { storage: u64, items: Vec<files::Pick>, dest: PathBuf },
     Put { storage: u64, parent: Option<u64>, paths: Vec<PathBuf> },
@@ -37,31 +39,27 @@ enum What {
 }
 
 #[derive(Deserialize)]
-struct CancelRequest {
-    cancel: u64,
+struct Control {
+    cancel: Option<u64>,
+    pause: Option<u64>,
+    resume: Option<u64>,
 }
 
 async fn run(hub: &Arc<Hub>, req: &Request, cancel: &Cancel) -> Res<Value> {
     let copying = matches!(req.what, What::Get { .. } | What::Put { .. });
-    let line = match req.what {
-        What::Get { .. } | What::Put { .. } => Some(&hub.transfers),
-        What::Thumb { .. } => Some(&hub.thumbs),
-        _ => None,
-    };
-    let _turn = match line {
-        Some(line) => tokio::select! {
-            turn = line.acquire() => turn.ok(),
-            () = cancel.wait() => return Err(hub::Fault::Cancelled),
-        },
-        None => None,
-    };
+    match req.what {
+        What::Get { .. } | What::Put { .. } => cancel.take_turn(&hub.transfers).await?,
+        What::Thumb { .. } => cancel.take_turn(&hub.thumbs).await?,
+        _ => {}
+    }
     cancel.check()?;
     let session = hub.session(&req.device)?;
     let s = &*session;
-    let browsing = if copying { None } else { Some(s.browsing.read().await) };
+    let browsing = if copying || matches!(req.what, What::Walk { .. }) { None } else { Some(s.browsing.read().await) };
     let result = match &req.what {
         What::List { storage, parent } => files::list(hub, s, req.id, *storage, *parent, cancel).await,
         What::Gather { storage, roots } => files::gather(hub, s, req.id, *storage, roots, cancel).await,
+        What::Walk { storage } => files::walk(hub, s, req.id, *storage, cancel).await,
         What::Thumb { storage, item, dest } => files::thumb(s, *storage, *item, dest).await,
         What::Get { storage, items, dest } => files::get(hub, s, req.id, *storage, items, dest, cancel).await,
         What::Put { storage, parent, paths } => files::put(hub, s, req.id, *storage, *parent, paths, cancel).await,
@@ -83,9 +81,11 @@ async fn run(hub: &Arc<Hub>, req: &Request, cancel: &Cancel) -> Res<Value> {
 type Running = Arc<Mutex<HashMap<u64, Arc<Cancel>>>>;
 
 fn handle_line(hub: &Arc<Hub>, running: &Running, line: &str) {
-    if let Ok(stop) = serde_json::from_str::<CancelRequest>(line) {
-        if let Some(cancel) = running.lock().unwrap().get(&stop.cancel) {
-            cancel.cancel();
+    if let Ok(Control { cancel, pause, resume }) = serde_json::from_str(line)
+        && let Some(id) = cancel.or(pause).or(resume)
+    {
+        if let Some(job) = running.lock().unwrap().get(&id) {
+            if cancel.is_some() { job.cancel() } else { job.pause(pause.is_some()) }
         }
         return;
     }
