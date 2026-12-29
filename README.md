@@ -33,7 +33,8 @@ for the Mac. Scoot fills that gap, with three promises:
 - **It shows everything the phone shares**, hidden files included, and says so if anything couldn't be read.
 - **It doesn't freeze.** The part that talks to the phone runs on its own, so a stuck phone can't take the window with it.
 
-No account, no ads, no tracking. Your files go straight from the phone to your Mac.
+No account, no ads, no tracking. Your files go straight from the phone to your Mac. The only thing Scoot asks the internet
+is whether there's a newer version, and you can turn that off.
 
 ## Features
 
@@ -53,13 +54,13 @@ Dozens of albums? **More** lists them all, with a search box once there are more
 Choose a folder once. From then on, one button copies only the photos and videos you haven't saved yet, sorted into a
 folder for each month with their original dates.
 
-- Stop halfway, and the next backup carries on from there.
+- Pause whenever you like. Stop halfway, and the next backup carries on from there.
 - Photos you later move out of the backup folder aren't copied again.
 - If they won't all fit, Scoot offers to save the newest ones that do.
 - If the phone can't be read properly, Scoot says so. It never guesses that you're backed up.
 - Nothing is ever deleted from the phone.
 
-<img src="docs/images/backup.png" width="820" alt="A backup in progress: the drawing of the phone fills with water up to 46 percent, with a small progress note at the top right">
+<img src="docs/images/backup.png" width="820" alt="A backup in progress: the drawing of the phone fills with water up to 46 percent, with a small progress note at the top right that has pause and cancel buttons">
 
 ### Send both ways over Wi-Fi
 
@@ -75,17 +76,25 @@ Quick Share link, and they're on their way. The code also proves to the phone th
 
 ### Get to every file
 
-A familiar list for everything else. Drag files out to Finder or drop them in, make folders, rename, search, and press
-Space to look at something without saving it.
+A familiar list for everything else, with the size of every folder, so you can see what's filling up the phone. Drag files
+out to Finder or drop them in, make folders, rename, and press Space to look at something without saving it.
 
-<img src="docs/images/files.png" width="820" alt="All the folders on the phone in a list, with one selected">
+<img src="docs/images/files.png" width="820" alt="All the folders on the phone in a list, each with its size, and one selected">
+
+### Find anything on the phone
+
+Press ⌘F anywhere and type. Scoot searches the whole phone as you type, or only the folder you're in, and shows where each
+thing is. Capitals and accents don't matter, and words can match the folder too: `goa mp4` finds the videos in *Goa 2024*.
+
+<img src="docs/images/search.png" width="820" alt="Results for the word beach from all over the phone, with a column that says which folder each one is in">
 
 ### And the small things
 
 - **Never overwrites.** A second `photo.jpg` becomes `photo 2.jpg`.
 - **No half-finished files.** A file gets its name only once all of it has arrived.
 - **Files over 4 GB** work.
-- **Keep browsing** while something is copying.
+- **Keep browsing** while something is copying, or **pause** it and let a quicker copy go first.
+- **Updates itself** when you say so. Scoot looks for a new version once a day.
 - **Open by itself** when you plug in a phone, if you turn that on.
 - **Light and dark**, VoiceOver labels, and respect for Reduce Motion and Reduce Transparency.
 - **A new pattern on the phone** every half a minute. Click it if you can't wait.
@@ -110,6 +119,14 @@ brew install --cask mihir-28/tap/scoot-app
 
 The full name matters: plain `scoot` in Homebrew is a different app.
 
+### Updates
+
+When there's a new version, Scoot offers it on the home screen. Click **Update** and it downloads, checks and opens the new
+one in a few seconds, with no trip to System Settings. To look right away, choose **Scoot > Check for Updates…**. To stop
+the daily check, turn it off in Settings.
+
+If you have version 0.3 or earlier, install the new one by hand this once.
+
 ### Connect a phone
 
 **With a cable:** plug it in, unlock it, and pick **File Transfer** in the phone's USB notification.
@@ -123,7 +140,9 @@ The full name matters: plain `scoot` in Homebrew is a different app.
 | | |
 |---|---|
 | ⌘0 · ⌘1 · ⌘2 · ⌘3 | Home, Photos, Videos, All Files |
+| ⌘F | Search the phone |
 | ⌘B | Back up new photos |
+| ⇧⌘P | Pause or resume copying |
 | ⌘S · ⇧⌘S | Save to Downloads, or to a folder you choose |
 | ⇧⌘O | Send files to a phone over Wi-Fi |
 | Space | Quick Look |
@@ -183,6 +202,10 @@ No. Windows already opens Android phones in File Explorer, and Google makes Quic
 ### Known limits
 
 - Files over 64 MB copied *to* the phone may show the date they were copied instead of their own.
+- Folder sizes and full search results appear once Scoot has read the whole phone, which it does in the background after
+  you connect. It waits while you copy.
+- A folder shows no size if the phone wouldn't let Scoot read all of it.
+- Copies over Wi-Fi can be cancelled but not paused.
 - If Scoot is force-quit in the middle of a copy, the phone can stop answering. Scoot notices and recovers it, which takes
   about 30 seconds.
 - Quick Share support isn't official. It follows public notes on how Quick Share works, so a change at Google could break it.
@@ -246,13 +269,14 @@ The two talk in **JSON, one message per line**: requests on the engine's stdin, 
 → {"id": 7, "cmd": "list", "device": "14100000", "storage": 65537, "parent": null}
 ← {"type": "items", "id": 7, "total": 38, "items": [{"id": 21, "name": "DCIM", "folder": true, "size": 0, "modified": 1798260000}]}
 ← {"type": "done", "id": 7, "result": {"skipped": 0}}
-→ {"cancel": 7}
+→ {"cancel": 7}      // or "pause", then "resume"
 ```
 
 | Command | What it does |
 |---|---|
 | `list` | Lists a folder, in batches, as the phone sends it |
 | `gather` | Finds every photo and video, and says so if part of the phone couldn't be read |
+| `walk` | Reads every folder on the phone, for searching and folder sizes, and says which ones it couldn't read |
 | `thumb` | Gets a preview. For a video, reads only its index and first moments |
 | `get`, `put` | Copy to the Mac and to the phone, with `progress`, and `saved` for each file that lands |
 | `mkdir`, `rename`, `delete` | Change things on the phone |
@@ -289,6 +313,8 @@ over **TCP** on your network.
 |---|---|
 | macOS's `ptpcamerad` grabs the phone first | Stops it and claims the phone. macOS starts it again when a camera needs it |
 | The phone goes quiet for 45 seconds | Ends the session and opens a new one, resetting the connection only after gentler tries |
+| You pause a copy | It stops between two bursts and lets go of the phone, so other copies and browsing carry on |
+| An update is damaged, altered or not Scoot | Nothing is changed. The new app has to match the checksum GitHub published, then replaces the old one in one step |
 | The engine crashes | The app reports it, clears up partial files and starts it again a second later |
 | The phone renumbers its files mid-copy | Finds the file again by folder and name |
 | Files change while Scoot looks for photos | Reads that folder again. If it still can't be sure, it says so and never claims you're backed up |
@@ -299,9 +325,10 @@ over **TCP** on your network.
 | Folder | What's in it |
 |---|---|
 | `engine/` | Talks to phones over USB. |
-| `app/Sources/` | The window. `Browser.swift` holds what's on screen, `Backup.swift` the backup, `Wireless.swift` and `QuickShare*.swift` the Wi-Fi side. |
+| `app/Sources/` | The window. `Browser.swift` holds what's on screen, `Index.swift` everything known about the phone for search and sizes, `Backup.swift` the backup, `Updater.swift` the updates, `Wireless.swift` and `QuickShare*.swift` the Wi-Fi side. |
 | `app/Tests/`, `engine/tests/` | Tests that drive the real code against pretend phones, honest and dishonest. |
 | `app/icon.swift` | Draws the app icon. |
+| `licenses.sh` | Collects the licenses of the libraries inside the engine, which ship with the app. |
 
 Before you change something, it helps to know that:
 
@@ -323,4 +350,4 @@ opening a pull request, and add a test for anything that could lose or damage so
 
 ## License
 
-[MIT](LICENSE). Android and Quick Share are trademarks of Google LLC. Scoot isn't connected to Google or Apple.
+[MIT](LICENSE). The licenses of the libraries inside are in the app, under **Scoot > Open Source Licenses**. Android and Quick Share are trademarks of Google LLC. Scoot isn't connected to Google or Apple.
