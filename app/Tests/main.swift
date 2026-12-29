@@ -84,6 +84,66 @@ func smallThings() {
     check(PropertyListSerialization.propertyList(Arrival.job, isValidFor: .xml) && launch != nil, "the auto-open setting is valid")
 }
 
+/// Folder sizes and searching, on a phone that exists only here.
+func findsThings() async throws {
+    func item(_ id: Int, _ name: String, _ size: Int? = nil, in parent: Int = Index.top, at path: String = "") -> Item {
+        Item(id: id, name: name, folder: size == nil, size: size ?? 0, modified: 0, path: path, parent: parent)
+    }
+    var folders = [Index.top: [item(1, "Trips"), item(2, "Locked"), item(3, ".cache"), item(4, "Notes.txt", 5)],
+                   1: [item(11, "Goa 2024", in: 1, at: "Trips"), item(12, "map.pdf", 100, in: 1, at: "Trips")],
+                   11: [item(111, "Plage é.jpg", 40, in: 11, at: "Trips/Goa 2024"), item(112, "beach.mp4", 60, in: 11, at: "Trips/Goa 2024")],
+                   2: [item(21, "half.bin", 9, in: 2, at: "Locked")], 3: [item(31, "beach.tmp", 1, in: 3, at: ".cache")]]
+    let sizes = Index.sizes(folders, [2])
+    check(sizes == [1: 200, 11: 100, 3: 1], "folders add up, and ones that couldn't be read say nothing: \(sizes)")
+    folders[11]!.append(item(1, "loop", in: 11)); check(Index.sizes(folders, [])[4] == nil, "a folder inside itself doesn't hang it"); folders[11]!.removeLast()
+    func names(_ text: String, _ under: Int = Index.top, hidden: Bool = false) -> [String] { Index.find(text, in: folders, under: under, hidden: hidden).map(\.name).sorted() }
+    check(names("BEACH") == ["beach.mp4"] && names("beach", hidden: true).count == 2, "search ignores case, and hidden folders unless they're shown")
+    check(names("plage e") == ["Plage é.jpg"] && names("goa mp4") == ["beach.mp4"], "it ignores accents, and words can match the folder")
+    check(names("notes", 1).isEmpty && names("map", 1) == ["map.pdf"] && names("  ").isEmpty, "and it can stay inside one folder")
+    let many = Dictionary(uniqueKeysWithValues: (0..<100).map { f in (f == 0 ? Index.top : f, (0..<600).map { item(f * 1000 + $0 + 1000, "IMG_\(f)_\($0).jpg", 1, in: f) } + (f == 0 ? (1..<100).map { item($0, "Folder \($0)") } : [])) })
+    let start = Date(), hits = Index.find("img_42 7.jpg", in: many, under: Index.top, hidden: false).count
+    check(hits == 60 && Date().timeIntervalSince(start) < 1, "60,000 files are searched in \(Int(Date().timeIntervalSince(start) * 1000)) ms")
+}
+
+/// An update is only installed when everything about it is right.
+func updates() throws {
+    check(Updater.isNewer("0.10", than: "0.9") && Updater.isNewer("1.0", than: "0.9.9") && !Updater.isNewer("0.7.0", than: "0.7") && !Updater.isNewer("0.6", than: "0.7"), "knows which version is newer")
+    func answer(_ digest: String, host: String = "github.com") -> Data {
+        Data("""
+        {"tag_name":"v0.8","html_url":"https://github.com/x/y/releases/tag/v0.8","draft":false,"prerelease":false,"assets":[
+        {"name":"Scoot.zip","size":3,"digest":\(digest),"browser_download_url":"https://\(host)/x/y/Scoot.zip"}]}
+        """.utf8)
+    }
+    check(Updater.read(answer("\"sha256:AB\""))?.version == "0.8" && Updater.read(answer("\"sha256:AB\""))?.digest == "ab", "reads a release")
+    check(Updater.read(answer("null")) == nil && Updater.read(answer("\"sha256:AB\"", host: "github.com.evil.test")) == nil && Updater.read(Data("{}".utf8)) == nil, "but not one without a checksum, or from elsewhere")
+    let box = mac.appending(path: "updates"), app = box.appending(path: "Applications/Scoot.app"), zip = box.appending(path: "Scoot.zip")
+    func run(_ tool: String, _ arguments: String...) throws { let p = Process(); p.executableURL = URL(filePath: tool); p.arguments = arguments; p.standardError = FileHandle.nullDevice; try p.run(); p.waitUntilExit() }
+    func make(_ version: String, at app: URL, id: String = "local.scoot.app", needs: String = "26.0") throws {
+        try files.createDirectory(at: app.appending(path: "Contents/MacOS"), withIntermediateDirectories: true)
+        try files.copyItem(atPath: "/usr/bin/true", toPath: app.appending(path: "Contents/MacOS/Scoot").path)
+        let info: NSDictionary = ["CFBundleIdentifier": id, "CFBundleShortVersionString": version, "CFBundleExecutable": "Scoot", "CFBundlePackageType": "APPL", "LSMinimumSystemVersion": needs]
+        try info.write(to: app.appending(path: "Contents/Info.plist"))
+        try run("/usr/bin/codesign", "--force", "--sign", "-", app.path)
+    }
+    func version() -> String? { NSDictionary(contentsOf: app.appending(path: "Contents/Info.plist"))?["CFBundleShortVersionString"] as? String }
+    /// Packs a new version, perhaps spoiled, and tries to install it.
+    func attempt(id: String = "local.scoot.app", needs: String = "26.0", says: String = "0.8", spoil: (URL) throws -> Void = { _ in }, digest: String? = nil) throws -> Bool {
+        let new = box.appending(path: "new/Scoot.app")
+        try? files.removeItem(at: new); try? files.removeItem(at: zip)
+        try make("0.8", at: new, id: id, needs: needs); try spoil(new)
+        try run("/usr/bin/ditto", "-c", "-k", "--keepParent", new.path, zip.path)
+        let data = try Data(contentsOf: zip), page = URL(string: "https://github.com")!
+        let release = Updater.Release(version: says, page: page, zip: page, size: data.count, digest: digest ?? SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())
+        do { try Updater.replace(app, with: zip, release); return true } catch { return false }
+    }
+    try make("0.7", at: app)
+    let refused = try [attempt(digest: "00"), attempt(id: "com.other.app"), attempt(needs: "99.0"), attempt(says: "0.9"),
+                       attempt(spoil: { try Data("x".utf8).write(to: $0.appending(path: "Contents/MacOS/Scoot")) })]
+    check(refused == [false, false, false, false, false] && version() == "0.7" && Updater.isIntact(app), "a damaged, foreign, too new, mislabelled or altered update changes nothing: \(refused)")
+    check(try attempt() && version() == "0.8" && Updater.isIntact(app), "a proper one takes its place")
+    check(try files.contentsOfDirectory(atPath: box.appending(path: "Applications").path) == ["Scoot.app"], "and leaves nothing behind")
+}
+
 /// A pretend phone sends over the network, honestly and not.
 func overWiFi(_ browser: Browser) async throws {
     check(Channel.d2dSalt.first == 0x82 && Channel.d2dSalt.last == 0x10 && Channel.messageSalt.first == 0xBF, "Quick Share constants match the published ones")
@@ -196,6 +256,8 @@ func run() async throws {
     let settings = "local.scoot.tests"
     Backup.store = UserDefaults(suiteName: settings)!
     smallThings()
+    try await findsThings()
+    try updates()
     try files.createDirectory(at: phone.appending(path: "DCIM/Best"), withIntermediateDirectories: true)
     try files.createDirectory(at: mac.appending(path: "Album"), withIntermediateDirectories: true)
     try "one".write(to: phone.appending(path: "one.txt"), atomically: false, encoding: .utf8)
@@ -248,6 +310,21 @@ func run() async throws {
     let left = try files.contentsOfDirectory(atPath: mac.path).filter { $0.hasPrefix(".mtp") || $0.hasPrefix("big") }
     check(left.isEmpty, "and leaves nothing behind")
 
+    // Pause, let another copy go first, and carry on.
+    let long = browser.copyToMac([item("big.mov")], to: mac)!
+    await until("another big copy moves") { long.bytes > 0 }
+    long.pause(true)
+    await until("it pauses") { long.paused && long.held }
+    let there = long.bytes
+    let quick = browser.copyToMac([item("two.txt")], to: mac)!
+    check(browser.current === quick || quick.state == .finished, "the one that moves is the one on show")
+    await until("a new copy doesn't wait for it") { quick.state == .finished }
+    check(long.bytes == there && long.state == .active && browser.current === long, "and it stays where it was")
+    long.pause(false)
+    await until("it carries on") { !long.held && long.bytes > there }
+    long.cancel()
+    await until("and can still be cancelled") { browser.active.isEmpty }
+
     // Move around.
     browser.open(item("DCIM"))
     await until("opens a folder") { Set(browser.items.map(\.name)) == ["Best", "Album"] }
@@ -257,6 +334,32 @@ func run() async throws {
     // Photos are found, and anything added while looking at them goes to Download.
     browser.gather()
     await until("finds the photo") { !browser.gathering && Set(browser.photos.map(\.name)) == ["b.jpg", "c.jpg"] }
+
+    // Search the whole phone from anywhere, and go to what was found.
+    await until("reads the whole phone") { browser.index.stage == .ready }
+    let dcim = browser.root.first { $0.name == "DCIM" }!
+    check(browser.index.sizes[dcim.id] == 12, "and knows how big folders are")
+    browser.startSearch()
+    check(browser.screen == .files && browser.isSearching, "search opens from the home screen")
+    browser.search = "b.JPG"
+    await until("finds a photo in another folder") { browser.shown.map(\.name) == ["b.jpg"] }
+    check(!browser.canEditFolder && browser.shown[0].path == "DCIM/Best", "and says where it is")
+    browser.rename(browser.shown[0], to: "beta.jpg")
+    await until("it can be renamed right there") { files.fileExists(atPath: phone.appending(path: "DCIM/Best/beta.jpg").path) }
+    browser.search = "beta"
+    await until("and found by its new name") { browser.shown.map(\.name) == ["beta.jpg"] }
+    let beta = browser.shown[0]
+    browser.reveal(beta)
+    await until("and shown in its folder") { browser.path.map(\.name) == ["DCIM", "Best"] && browser.selected.map(\.name) == ["beta.jpg"] }
+    check(browser.search.isEmpty, "with the search cleared")
+    browser.back()
+    await until("back goes up one folder") { browser.path.map(\.name) == ["DCIM"] && browser.items.contains { $0.name == "Best" && $0.size == 8 } }
+    browser.search = "best"
+    await until("folders are found too") { browser.shown.contains { $0.name == "Best" } }
+    browser.open(browser.shown.first { $0.name == "Best" }!)
+    await until("and open") { browser.path.map(\.name) == ["DCIM", "Best"] && browser.items.count == 2 }
+    browser.rename(browser.items.first { $0.name == "beta.jpg" }!, to: "b.jpg")
+    await until("a name can be put back") { files.fileExists(atPath: phone.appending(path: "DCIM/Best/b.jpg").path) }
 
     // Pick photos by their circles, with no keys held.
     browser.show(.photos)

@@ -17,13 +17,17 @@ nonisolated struct Device: Decodable, Identifiable, Equatable, Sendable {
 nonisolated struct Item: Decodable, Identifiable, Equatable, Sendable {
     let id: Int
     var name: String
-    let folder: Bool, size: Int, modified: Double?
-    /// Where it is on the phone, such as DCIM/Camera. Only known for photos and videos.
+    let folder: Bool
+    var size: Int
+    let modified: Double?
+    /// Where it is on the phone, such as DCIM/Camera. Known for photos, videos and search results.
     var path: String?
+    /// The folder it's in. Known for search results.
+    var parent: Int?
 
     /// What the engine needs to copy this without asking the phone about it again.
     var known: [String: Any]? {
-        guard let path else { return nil }
+        guard let path, !folder else { return nil }
         var details: [String: Any] = ["name": name, "size": size, "path": path]
         if let modified { details["modified"] = Int(modified) }
         return details
@@ -41,7 +45,7 @@ nonisolated struct Message: Decodable, Sendable {
     let type: String
     var id: Int?, devices: [Device]?, items: [Item]?, result: Outcome?
     var message: String?, cancelled: Bool?
-    var folder: String?, item: Int?
+    var folder: String?, item: Int?, parent: Int?, missed: Bool?
     var bytes: Int?, total: Int?, file: String?, index: Int?, files: Int?
 }
 
@@ -136,10 +140,14 @@ final class Engine {
         try? input?.write(contentsOf: line)
     }
 
+    /// Pause or resume a copy. The helper says when it has really stopped.
+    func pause(_ id: Int, _ on: Bool) { write([on ? "pause" : "resume": id]) }
+
     func run(_ command: String, device: String, storage: Int, _ fields: [String: Any] = [:],
-             update: @escaping (Message) -> Void = { _ in }) async throws -> Outcome {
+             update: @escaping (Message) -> Void = { _ in }, started: (Int) -> Void = { _ in }) async throws -> Outcome {
         lastID += 1
         let id = lastID
+        started(id)
         var request = fields
         request["cmd"] = command
         request["id"] = id

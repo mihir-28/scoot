@@ -22,6 +22,12 @@ struct Commands: SwiftUI.Commands {
     @Bindable var browser: Browser
 
     var body: some SwiftUI.Commands {
+        CommandGroup(after: .appInfo) {
+            Button("Check for Updates…") { browser.updater.checkNow() }.disabled(browser.updater.stage == .checking)
+            Button("Open Source Licenses") {
+                if let list = Bundle.main.url(forResource: "Licenses", withExtension: "txt") { NSWorkspace.shared.open(list) }
+            }
+        }
         CommandGroup(replacing: .newItem) {
             Button("New Folder") { browser.newFolder() }
                 .keyboardShortcut("n", modifiers: [.command, .shift]).disabled(!browser.canEditFolder)
@@ -33,6 +39,9 @@ struct Commands: SwiftUI.Commands {
             Button("Back Up New Photos") { browser.backUp() }
                 .keyboardShortcut("b").disabled(browser.place == nil || browser.backingUp || browser.backup.fresh.isEmpty)
             Divider()
+            Button(browser.current?.wantsPause == true ? "Resume Copying" : "Pause Copying") { if let t = browser.current { t.pause(!t.wantsPause) } }
+                .keyboardShortcut("p", modifiers: [.command, .shift]).disabled(browser.current?.canPause != true)
+            Divider()
             Button("Save to Downloads") { browser.saveToDownloads() }
                 .keyboardShortcut("s").disabled(browser.selection.isEmpty)
             Button("Save To…") { browser.saveToFolder() }
@@ -40,6 +49,9 @@ struct Commands: SwiftUI.Commands {
             Divider()
             Button("Delete…") { browser.confirmingDelete = browser.selected }
                 .keyboardShortcut(.delete).disabled(browser.selection.isEmpty || !browser.canWrite)
+        }
+        CommandGroup(replacing: .textEditing) {
+            Button("Find on Phone") { browser.startSearch() }.keyboardShortcut("f").disabled(browser.place == nil)
         }
         CommandGroup(after: .pasteboard) {
             Button("Paste Files to Phone") { browser.paste() }
@@ -71,7 +83,7 @@ struct Commands: SwiftUI.Commands {
 final class Delegate: NSObject, NSApplicationDelegate {
     let browser = Browser()
 
-    func applicationDidFinishLaunching(_ note: Notification) { browser.wireless.start() }
+    func applicationDidFinishLaunching(_ note: Notification) { browser.wireless.start(); browser.updater.start() }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
 

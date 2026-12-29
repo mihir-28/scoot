@@ -20,12 +20,12 @@ struct FileTable: NSViewRepresentable {
         table.usesAlternatingRowBackgroundColors = false
         table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
         table.setAccessibilityLabel("Files")
-        for (id, title, width, minimum) in [("name", "Name", 380.0, 180.0), ("date", "Date Modified", 170, 120), ("size", "Size", 80, 64)] {
+        for (id, title, width, minimum) in [("name", "Name", 380.0, 180.0), ("where", "Where", 170, 100), ("date", "Date Modified", 170, 120), ("size", "Size", 80, 64)] {
             let column = NSTableColumn(identifier: .init(id))
             column.title = title
             column.width = width
             column.minWidth = minimum
-            column.sortDescriptorPrototype = NSSortDescriptor(key: id, ascending: id == "name")
+            if id != "where" { column.sortDescriptorPrototype = NSSortDescriptor(key: id, ascending: id == "name") } else { column.isHidden = true }
             if id == "size" { column.headerCell.alignment = .right }
             table.addTableColumn(column)
         }
@@ -50,6 +50,9 @@ struct FileTable: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
+        let table = scroll.documentView as? Table
+        table?.tableColumn(withIdentifier: .init("where"))?.isHidden = !browser.showsResults
+        context.coordinator.sizes = browser.index.sizes
         context.coordinator.show(browser.visible, selecting: browser.selection, renaming: browser.renaming)
     }
 
@@ -88,6 +91,9 @@ struct FileTable: NSViewRepresentable {
         weak var table: Table?
         let promises: Promises
         private var items: [Item] = []
+        /// How big folders are, where that's known.
+        var sizes: [Int: Int] = [:]
+        private var shownSizes: [Int: Int] = [:]
         private var applying = false
 
         init(_ browser: Browser) {
@@ -105,12 +111,16 @@ struct FileTable: NSViewRepresentable {
         func show(_ new: [Item], selecting ids: Set<Int>, renaming: Int?) {
             guard let table else { return }
             applying = true
-            if new != items, !isTyping {
+            if new != items || sizes != shownSizes, !isTyping {
                 items = new
+                shownSizes = sizes
                 table.reloadData()
             }
             let rows = IndexSet(items.indices.filter { ids.contains(items[$0].id) })
-            if rows != table.selectedRowIndexes { table.selectRowIndexes(rows, byExtendingSelection: false) }
+            if rows != table.selectedRowIndexes {
+                table.selectRowIndexes(rows, byExtendingSelection: false)
+                if rows.count == 1, let row = rows.first { table.scrollRowToVisible(row) }
+            }
             applying = false
             if let renaming, let row = items.firstIndex(where: { $0.id == renaming }) {
                 DispatchQueue.main.async { [browser] in
@@ -137,12 +147,16 @@ struct FileTable: NSViewRepresentable {
                 cell.textField?.stringValue = item.name
                 cell.imageView?.image = Icons.image(for: item)
                 cell.alphaValue = item.name.hasPrefix(".") ? 0.55 : 1
+            case "where":
+                cell.textField?.stringValue = item.path.map { $0.isEmpty ? "Top folder" : $0.replacing("/", with: " › ") } ?? ""
+                cell.textField?.lineBreakMode = .byTruncatingHead
+                cell.toolTip = cell.textField?.stringValue
             case "date":
                 cell.textField?.stringValue = item.modified.map {
                     Date(timeIntervalSince1970: $0).formatted(date: .abbreviated, time: .shortened)
                 } ?? "—"
             default:
-                cell.textField?.stringValue = item.folder ? "—" : item.size.formatted(.byteCount(style: .file))
+                cell.textField?.stringValue = (item.folder ? sizes[item.id] : item.size)?.formatted(.byteCount(style: .file)) ?? "—"
             }
             return cell
         }
@@ -271,6 +285,7 @@ extension Browser {
             if chosen.count == 1 {
                 add(first.folder ? "Open" : "Quick Look", first.folder ? "folder" : "eye") { self.open(first) }
             }
+            if chosen.count == 1, showsResults { add("Show in Its Folder", "arrow.turn.down.right") { self.reveal(first) } }
             add("Save to Downloads", "arrow.down.circle") { self.saveToDownloads() }
             add("Save To…", "folder") { self.saveToFolder() }
             guard canWrite else { return }

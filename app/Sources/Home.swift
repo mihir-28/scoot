@@ -8,6 +8,7 @@ struct PhoneFigure: View {
     var toMac = false
     /// Shown on the screen when the phone needs something, over a dimmed pattern.
     var symbol: String?
+    var paused = false
     /// How much of the width the frame takes on each side.
     private let bezel = 0.023
 
@@ -59,7 +60,7 @@ struct PhoneFigure: View {
             Rectangle().fill(.black.opacity(0.5))
             Liquid(progress: progress)
             VStack(spacing: w * 0.03) {
-                Image(systemName: toMac ? "arrow.up.right" : "arrow.down").font(.system(size: w * 0.13, weight: .bold))
+                Image(systemName: paused ? "pause.fill" : toMac ? "arrow.up.right" : "arrow.down").contentTransition(.symbolEffect(.replace)).font(.system(size: w * 0.13, weight: .bold))
                 Text(progress, format: .percent.precision(.fractionLength(0)))
                     .font(.system(size: w * 0.24, weight: .bold)).monospacedDigit()
                     .contentTransition(.numericText(value: progress))
@@ -80,12 +81,12 @@ struct Home: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var ready: Bool { browser.place != nil }
-    private var transfer: Transfer? { browser.active.first { $0.started } }
+    private var transfer: Transfer? { browser.current.flatMap { $0.started ? $0 : nil } }
 
     var body: some View {
         HStack(spacing: 64) {
             PhoneFigure(pattern: browser.pattern, progress: transfer?.fraction,
-                        toMac: transfer?.toMac ?? false, symbol: symbol)
+                        toMac: transfer?.toMac ?? false, symbol: symbol, paused: transfer?.paused ?? false)
                 .frame(minHeight: 280, maxHeight: 430)
                 .scaleEffect(dropping && !reduceMotion ? 1.04 : 1)
                 .shadow(color: dropping ? .accentColor.opacity(0.7) : .black.opacity(0.3), radius: dropping ? 26 : 22, y: dropping ? 0 : 12)
@@ -103,6 +104,12 @@ struct Home: View {
         .padding(.bottom, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { Wash(pattern: browser.pattern) }
+        .overlay(alignment: .bottomTrailing) {
+            if browser.updater.stage != .idle, browser.updater.stage != .checking {
+                UpdateOffer(updater: browser.updater, busy: !browser.active.isEmpty).padding(16).transition(.opacity)
+            }
+        }
+        .animation(.smooth(duration: 0.3), value: browser.updater.stage)
         .animation(.smooth(duration: 0.5), value: ready)
         .animation(.easeInOut(duration: 2.5), value: browser.pattern)
         .task(id: browser.pattern) { await wait() }
@@ -140,7 +147,7 @@ struct Home: View {
                 Row(title: "Photos", symbol: "photo.on.rectangle", count: count(browser.photos)) { browser.show(.photos) }
                 Row(title: "Videos", symbol: "play.rectangle", count: count(browser.videos)) { browser.show(.videos) }
                 ForEach(shortcuts, id: \.item.id) { entry in
-                    Row(title: entry.title, symbol: entry.symbol) { browser.openShortcut(entry.item) }
+                    Row(title: entry.title, symbol: entry.symbol, count: browser.index.sizes[entry.item.id].map { $0.formatted(.byteCount(style: .file)) }) { browser.openShortcut(entry.item) }
                 }
                 Row(title: "All Files", symbol: "folder") { browser.show(.files) }
             }

@@ -21,6 +21,19 @@ import SwiftUI
     /// For copies that don't run in `task`.
     @ObservationIgnored var stop: (() -> Void)?
     func cancel() { if let stop { stop() } else { task?.cancel() } }
+    /// Set for copies that can be paused, which are the ones over the cable.
+    @ObservationIgnored var hold: ((Bool) -> Void)?
+    /// What the person asked for. The phone finishes the bit it's on first.
+    private(set) var wantsPause = false
+    var held = false
+    var canPause: Bool { state == .active && hold != nil }
+    var paused: Bool { wantsPause && (held || !started) }
+    func pause(_ on: Bool) {
+        guard canPause, on != wantsPause else { return }
+        wantsPause = on
+        secondsLeft = nil
+        hold?(on)
+    }
     @ObservationIgnored private var rate: Double?
     @ObservationIgnored private var sample: (time: Date, bytes: Int)?
     @ObservationIgnored private var began: Date?
@@ -35,6 +48,12 @@ import SwiftUI
     var started: Bool { files > 0 }
 
     func update(_ m: Message) {
+        if m.type == "paused" || m.type == "resumed" {
+            held = m.type == "paused"
+            // The time spent waiting says nothing about the speed.
+            (rate, sample, began, secondsLeft) = (nil, nil, nil, nil)
+            return
+        }
         file = m.file ?? file
         index = m.index ?? index
         files = m.files ?? files
@@ -91,6 +110,8 @@ import SwiftUI
     /// What's on the drawing of the phone.
     var pattern = Pattern.random()
     let backup = Backup()
+    let index = Index()
+    let updater = Updater()
     @ObservationIgnored private(set) lazy var wireless = Wireless(self)
     private(set) var forward: [Folder] = []
     private(set) var items: [Item] = []
@@ -99,13 +120,18 @@ import SwiftUI
     private(set) var problem: String?
     var transfers: [Transfer] = []
     var selection: Set<Int> = []
-    var search = ""
+    var search = "" { didSet { if search != oldValue { find() } } }
+    /// Where to look: the whole phone, or only inside the folder that's open.
+    enum Scope { case phone, folder }
+    var scope = Scope.phone { didSet { if scope != oldValue { find() } } }
+    /// The search field is ready to type in.
+    var isSearching = false
     var alert: String?
     var confirmingDelete: [Item] = []
     /// Set to start typing a name for this item in the list.
     var renaming: Int?
     var showHidden = UserDefaults.standard.object(forKey: "showHidden") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(showHidden, forKey: "showHidden") }
+        didSet { UserDefaults.standard.set(showHidden, forKey: "showHidden"); find() }
     }
     var order = [KeyPathComparator(\Item.name, comparator: .localizedStandard)]
 
@@ -113,6 +139,8 @@ import SwiftUI
     @ObservationIgnored private var cache: [Place: [Item]] = [:]
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var gatherTask: Task<Void, Never>?
+    @ObservationIgnored private var indexTask: Task<Void, Never>?
+    @ObservationIgnored private var findTask: Task<Void, Never>?
     @ObservationIgnored private(set) lazy var thumbs = Thumbs(self)
     @ObservationIgnored let scratch = FileManager.default.temporaryDirectory
         .appending(path: "Scoot-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -120,6 +148,7 @@ import SwiftUI
     init() {
         engine.onDevices = { [weak self] in self?.devicesChanged($0) }
         engine.start()
+        updater.isBusy = { [weak self] in self?.active.isEmpty == false }
     }
 
     // MARK: Where we are
@@ -138,7 +167,9 @@ import SwiftUI
         }
     }
     var canWrite: Bool { place != nil && storage?.writable == true }
-    var canEditFolder: Bool { screen == .files && canWrite }
+    var canEditFolder: Bool { screen == .files && canWrite && !showsResults }
+    /// The list shows what was found on the phone, not what's in the folder.
+    var showsResults: Bool { screen == .files && !search.isEmpty && index.usable }
     /// What the current screen lists.
     var shown: [Item] {
         switch screen {
@@ -149,12 +180,15 @@ import SwiftUI
         }
     }
     var visible: [Item] {
-        items.filter {
+        if showsResults { return index.results }
+        return items.filter {
             (showHidden || !$0.name.hasPrefix(".")) && (search.isEmpty || $0.name.localizedStandardContains(search))
         }
     }
     var selected: [Item] { selection.isEmpty ? [] : shown.filter { selection.contains($0.id) } }
     var active: [Transfer] { transfers.filter { $0.state == .active } }
+    /// The copy to show: one that's moving, then one about to, and a paused one last.
+    var current: Transfer? { active.first { $0.started && !$0.wantsPause } ?? active.first { !$0.wantsPause } ?? active.first }
 
     private func devicesChanged(_ new: [Device]) {
         let before = device
@@ -165,6 +199,8 @@ import SwiftUI
         guard let device, device.state == .ready else {
             loadTask?.cancel()
             gatherTask?.cancel()
+            indexTask?.cancel()
+            index.stop()
             if device == nil { forget() }
             items = []
             return
@@ -190,6 +226,9 @@ import SwiftUI
         albums = [:]
         unsure = false
         unreadableMedia = 0
+        search = ""
+        indexTask?.cancel()
+        index.forget()
         backup.forget()
         thumbs.forget()
     }
@@ -279,6 +318,7 @@ import SwiftUI
                 // Keep showing what was known. A failed search is not an empty phone.
                 gathering = false
                 backup.forget()
+                readPhone()
                 return
             }
             let newest = found.sorted { ($0.modified ?? 0, $0.id) > ($1.modified ?? 0, $1.id) }
@@ -291,11 +331,77 @@ import SwiftUI
             albums = [.photos: Self.albums(in: photos), .videos: Self.albums(in: videos)]
             if let album, !(albums[screen] ?? []).contains(where: { $0.name == album }) { self.album = nil }
             if !backingUp { recount() }
+            readPhone()
         }
+    }
+
+    // MARK: The whole phone
+
+    /// Read every folder in the background, for searching and folder sizes.
+    private func readPhone() {
+        indexTask?.cancel()
+        guard let place else { return }
+        indexTask = Task {
+            var found: [Int: [Item]] = [:], missed: Set<Int> = [], shown = Date()
+            let first = !index.usable
+            index.begin()
+            let outcome = try? await engine.run("walk", device: place.device, storage: place.storage) { [self] message in
+                guard let items = message.items, !Task.isCancelled else { return }
+                let folder = message.parent ?? Index.top, path = message.folder ?? ""
+                found[folder, default: []] += items.map { Index.place($0, folder, path) }
+                if message.missed == true { missed.insert(folder) }
+                guard first, Date().timeIntervalSince(shown) > 1 else { return }
+                shown = Date()
+                index.preview(found)
+                find()
+            }
+            guard !Task.isCancelled else { return }
+            guard outcome != nil else { return index.stop() }
+            await index.finish(found, missed: missed)
+            guard !Task.isCancelled else { return }
+            items = sorted(items)
+            find()
+        }
+    }
+
+    /// Look for what's typed in the search field.
+    func find() {
+        findTask?.cancel()
+        guard showsResults else { return index.clear() }
+        findTask = Task {
+            // Wait for a pause in the typing.
+            try? await Task.sleep(for: .milliseconds(60))
+            guard !Task.isCancelled else { return }
+            await index.search(search, under: scope == .folder ? path.last?.id : nil, hidden: showHidden, order: order)
+            guard !Task.isCancelled else { return }
+            selection.formIntersection(index.results.map(\.id))
+        }
+    }
+
+    /// Search from anywhere.
+    func startSearch() {
+        guard place != nil else { return }
+        if screen != .files { show(.files) }
+        isSearching = true
+    }
+
+    /// Open the folder something was found in, with it selected.
+    func reveal(_ item: Item) {
+        go(to: item.parent)
+        selection = [item.id]
+    }
+
+    private func go(to folder: Int?) {
+        path = folder.map { index.chain(to: $0).map { Folder(id: $0.id, name: $0.name) } } ?? []
+        entry = 0
+        forward = []
+        isSearching = false
+        load()
     }
 
     func open(_ item: Item) {
         guard item.folder else { return preview(item) }
+        if showsResults { return go(to: item.id) }
         path.append(Folder(id: item.id, name: item.name))
         forward = []
         load()
@@ -347,6 +453,8 @@ import SwiftUI
                 }
                 guard self.place == place, !Task.isCancelled else { return }
                 cache[place] = found
+                let folders = path.map(\.name).joined(separator: "/")
+                Task { await index.update(place.folder, path: folders, found) }
                 if place.folder == nil { root = found }
                 let fresh = sorted(found)
                 if fresh != items { items = fresh }
@@ -361,10 +469,19 @@ import SwiftUI
         }
     }
 
-    private func sorted(_ list: [Item]) -> [Item] { list.sorted(using: order) }
+    private func sorted(_ list: [Item]) -> [Item] {
+        list.map { item in
+            guard item.folder else { return item }
+            var item = item
+            item.size = index.sizes[item.id] ?? 0
+            return item
+        }
+        .sorted(using: order)
+    }
     func sort(by comparator: KeyPathComparator<Item>) {
         order = [comparator, KeyPathComparator(\Item.name, comparator: .localizedStandard)]
         items = sorted(items)
+        find()
     }
 
     // MARK: Copying
@@ -391,7 +508,7 @@ import SwiftUI
     /// Into the given folder, or the one on screen. Anywhere else, new files belong in Download.
     func copyToPhone(_ urls: [URL], into folder: Item? = nil) {
         guard let place, canWrite, !urls.isEmpty else { return }
-        let parent = folder?.id ?? (screen == .files ? place.folder : shortcut("Download")?.id)
+        let parent = folder?.id ?? (screen == .files && !showsResults ? place.folder : shortcut("Download")?.id)
         let transfer = Transfer(toMac: false, label: Self.describe(urls.map(\.lastPathComponent)))
         begin(transfer, "put", place, ["paths": urls.map(\.path), "parent": parent as Any? ?? NSNull()]) { [weak self] _ in
             guard let self else { return }
@@ -412,6 +529,8 @@ import SwiftUI
             do {
                 let outcome = try await engine.run(command, device: place.device, storage: place.storage, fields) {
                     if $0.type == "saved" { $0.item.map(saved) } else { transfer.update($0) }
+                } started: { id in
+                    transfer.hold = { [engine] in engine.pause(id, $0) }
                 }
                 transfer.outcome = outcome
                 if let reveal { transfer.outcome.paths = [reveal.path] }
@@ -463,10 +582,10 @@ import SwiftUI
         copyToMac(selected, to: .downloadsDirectory)
     }
 
-    /// The total, unless a folder is included, whose size the phone doesn't tell.
+    /// The total, unless a folder is included whose size isn't known.
     var selectedSize: Int? {
         let list = selected
-        return list.contains(where: \.folder) ? nil : list.reduce(0) { $0 + $1.size }
+        return list.contains { $0.folder && index.sizes[$0.id] == nil } ? nil : list.reduce(0) { $0 + ($1.folder ? index.sizes[$1.id] ?? 0 : $1.size) }
     }
 
     func saveToFolder() {
@@ -535,7 +654,14 @@ import SwiftUI
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name != item.name, let place else { return }
         if let i = items.firstIndex(where: { $0.id == item.id }) { items[i].name = name }
-        edit("rename", ["item": item.id, "name": name, "parent": place.folder as Any? ?? NSNull()])
+        // Something found by searching is usually in another folder.
+        let parent = item.parent.map { $0 == Index.top ? nil : $0 } ?? place.folder
+        edit("rename", ["item": item.id, "name": name, "parent": parent as Any? ?? NSNull()]) { [weak self] outcome in
+            guard let self else { return }
+            index.rename(item, to: outcome.name ?? name)
+            cache[Place(device: place.device, storage: place.storage, folder: parent)] = nil
+            find()
+        }
     }
 
     func delete(_ list: [Item]) {
@@ -545,6 +671,8 @@ import SwiftUI
             photos.removeAll { gone.contains($0.id) }
             videos.removeAll { gone.contains($0.id) }
             selection.subtract(gone)
+            cache = [:]
+            Task { await self.index.remove(gone); self.find() }
             albums = [.photos: Self.albums(in: photos), .videos: Self.albums(in: videos)]
             if !backingUp { recount() }
         }

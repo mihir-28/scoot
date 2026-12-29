@@ -184,13 +184,13 @@ struct BackupButton: View {
                     .font(.system(size: 14, weight: .medium))
                     .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
             } else {
-                Button { browser.backUp() } label: {
-                    Label(title, systemImage: "arrow.down.to.line")
+                Button { if let paused { paused.pause(false) } else { browser.backUp() } } label: {
+                    Label(title, systemImage: paused == nil ? "arrow.down.to.line" : "play.fill")
                         .font(.system(size: 14)).monospacedDigit()
                         .contentTransition(.numericText())
                 }
                 .buttonStyle(MainAction(wide: true))
-                .disabled(!backup.counted || browser.backingUp)
+                .disabled((!backup.counted || browser.backingUp) && paused == nil)
             }
             Menu {
                 Button("Show Backup in Finder", systemImage: "folder") { browser.showBackup() }.disabled(backup.folder == nil || !backup.reachable)
@@ -202,7 +202,10 @@ struct BackupButton: View {
         }
     }
 
+    private var paused: Transfer? { browser.active.first { $0.isBackup && $0.wantsPause } }
+
     private var title: String {
+        if paused != nil { return "Resume Backup" }
         if browser.backingUp { return "Backing up…" }
         if !backup.counted { return "Looking for new photos…" }
         if !backup.reachable { return "Backup drive isn’t connected" }

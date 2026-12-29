@@ -41,7 +41,8 @@ struct Window: View {
         let count = browser.shown.count
         var parts = [count == 1 ? "1 item" : "\(count.formatted()) items"]
         if !browser.selection.isEmpty { parts = ["\(browser.selection.count.formatted()) of \(parts[0]) selected"] }
-        if browser.screen == .files, browser.unreadable > 0 { parts.append("\(browser.unreadable) couldn’t be read") }
+        if browser.showsResults { if browser.index.stage == .reading { parts.append("still reading the phone") } }
+        else if browser.screen == .files, browser.unreadable > 0 { parts.append("\(browser.unreadable) couldn’t be read") }
         return parts.joined(separator: ", ")
     }
 
@@ -51,7 +52,10 @@ struct Window: View {
         } else if browser.screen == .files {
             FileTable(browser: browser)
                 .ignoresSafeArea(.container, edges: .bottom)
-                .searchable(text: $browser.search, placement: .toolbar, prompt: "Search")
+                .searchable(text: $browser.search, isPresented: $browser.isSearching, placement: .toolbar, prompt: "Search the Phone")
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if browser.showsResults, let folder = browser.path.last { scopes(folder.name) }
+                }
                 .overlay { overlay }
         } else {
             PhotoGrid(browser: browser)
@@ -60,6 +64,20 @@ struct Window: View {
                 .safeAreaInset(edge: .top, spacing: 0) { AlbumBar(browser: browser) }
                 .overlay { if browser.shown.isEmpty { noMedia } }
         }
+    }
+
+    /// The system's own bar for this leaves a gap when there's nothing to choose.
+    private func scopes(_ folder: String) -> some View {
+        Picker("Search in", selection: $browser.scope) {
+            Text("Whole Phone").tag(Browser.Scope.phone)
+            Text("“\(folder)”").tag(Browser.Scope.folder)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
     }
 
     @ViewBuilder private var noMedia: some View {
@@ -72,7 +90,7 @@ struct Window: View {
     }
 
     @ViewBuilder private var overlay: some View {
-        if let problem = browser.problem {
+        if let problem = browser.problem, !browser.showsResults {
             ContentUnavailableView {
                 Label("Can’t Show This Folder", systemImage: "exclamationmark.triangle")
             } description: { Text(problem) } actions: {
@@ -80,7 +98,7 @@ struct Window: View {
             }
             .background(.background)
         } else if browser.visible.isEmpty {
-            if browser.loading {
+            if browser.loading && !browser.showsResults || browser.showsResults && browser.index.stage == .reading {
                 ProgressView().controlSize(.small)
             } else if !browser.search.isEmpty {
                 ContentUnavailableView.search(text: browser.search).allowsHitTesting(false)
@@ -113,6 +131,13 @@ struct Window: View {
         if !browser.canGoBack {
             // Always present, so the window keeps its size from screen to screen.
             ToolbarSpacer(.flexible)
+            ToolbarItem {
+                Button("Search", systemImage: "magnifyingglass") { browser.startSearch() }
+                    .help("Search the phone")
+                    .disabled(browser.place == nil)
+                    .opacity(browser.place == nil ? 0 : 1)
+            }
+            .sharedBackgroundVisibility(browser.place == nil ? .hidden : .automatic)
             ToolbarItem {
                 Button("Refresh", systemImage: "arrow.clockwise") { browser.refresh(); browser.gather() }
                     .help("Look for new photos and files")
@@ -196,7 +221,7 @@ struct PhotosOnlyNote: View {
     }
 }
 
-private extension View {
+extension View {
     /// Glass, backed solidly enough to read over any photo passing underneath.
     func floating(in shape: some Shape) -> some View {
         background(Color(nsColor: .windowBackgroundColor).opacity(0.78), in: shape).glassEffect(.regular, in: shape)
@@ -294,7 +319,7 @@ struct TransferToast: View {
     @State private var seen: UUID?
 
     private var current: Transfer? {
-        browser.active.first { $0.started } ?? browser.active.first ?? browser.transfers.last
+        browser.current ?? browser.transfers.last
     }
     /// Clear of the album tabs and column titles, which stay useful while copying.
     private var top: CGFloat {
@@ -352,7 +377,7 @@ struct TransferToast: View {
         .padding(.leading, 12)
         .padding(.trailing, small ? 14 : 10)
         .padding(.vertical, small ? 8 : 10)
-        .frame(width: small ? nil : 330)
+        .frame(width: small ? nil : 362)
         .floating(in: .rect(cornerRadius: small ? 20 : 22))
         .contentShape(.rect)
         .onHover { hovering = $0 }
@@ -383,7 +408,7 @@ struct TransferToast: View {
         private var failed: Bool { if case .failed = transfer.state { true } else { false } }
         private var symbol: String {
             switch transfer.state {
-            case .active: transfer.toMac ? "arrow.up.right" : "arrow.down"
+            case .active: transfer.paused ? "pause.fill" : transfer.toMac ? "arrow.up.right" : "arrow.down"
             case .finished: "checkmark"
             case .failed: "exclamationmark"
             }
@@ -399,6 +424,9 @@ struct TransferToast: View {
         if !(t.outcome.failed ?? []).isEmpty {
             icon("Show what wasn’t copied", "exclamationmark.circle") { showingProblems = true }
                 .popover(isPresented: $showingProblems) { problems(t.outcome.failed ?? []) }
+        }
+        if t.canPause {
+            icon(t.wantsPause ? "Resume" : "Pause", t.wantsPause ? "play.fill" : "pause.fill") { t.pause(!t.wantsPause) }
         }
         icon(t.state == .active ? "Cancel" : "Dismiss", "xmark") {
             if t.state == .active { t.cancel() } else { browser.dismiss(t) }
@@ -438,9 +466,10 @@ struct TransferToast: View {
             let missed = (t.outcome.failed ?? []).count + (t.outcome.skipped ?? 0)
             return missed == 0 ? nil : missed == 1 ? "1 item wasn’t copied" : "\(missed) items weren’t copied"
         case .active:
-            guard t.started else { return nil }
+            guard t.started else { return t.paused ? "Paused" : nil }
             let style = ByteCountFormatStyle(style: .file, spellsOutZero: false)
             var text = "\(t.bytes.formatted(style)) of \(t.total.formatted(style))"
+            if t.wantsPause { return (t.paused ? "Paused at " : "Pausing at ") + text }
             if let left = t.secondsLeft {
                 text += left < 5 ? ", a few seconds left" : ", " + Duration.seconds(left).formatted(
                     .units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 1)) + " left"
@@ -504,6 +533,11 @@ struct SettingsView: View {
                     Button("Change…") { _ = browser.chooseBackupFolder() }.disabled(browser.backingUp)
                 }
                 Toggle("Show hidden files", isOn: $browser.showHidden)
+            }
+            Section {
+                Toggle("Check for updates every day", isOn: .init { browser.updater.automatic } set: { browser.updater.automatic = $0 })
+            } footer: {
+                Text("Scoot asks GitHub for the latest version number and sends nothing about you or your phone.").foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
