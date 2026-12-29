@@ -59,26 +59,6 @@ fn mp4_box(head: &[u8], left: u64) -> Option<([u8; 4], u64)> {
     (8..=left).contains(&len).then_some((kind, len))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::mp4_box;
-
-    #[test]
-    fn reads_video_boxes_and_refuses_nonsense() {
-        let mut head = [0u8; 16];
-        head[..8].copy_from_slice(b"\0\0\0\x20ftyp");
-        assert_eq!(mp4_box(&head, 100), Some((*b"ftyp", 32)));
-        assert_eq!(mp4_box(&head, 10), None, "longer than the file");
-        head[..8].copy_from_slice(b"\0\0\0\x01mdat");
-        head[8..].copy_from_slice(&(5u64 << 30).to_be_bytes());
-        assert_eq!(mp4_box(&head, 6 << 30), Some((*b"mdat", 5 << 30)));
-        head[..4].copy_from_slice(&[0, 0, 0, 0]);
-        assert_eq!(mp4_box(&head, 77), Some((*b"mdat", 77)));
-        head[..4].copy_from_slice(&[0, 0, 0, 3]);
-        assert_eq!(mp4_box(&head, 77), None, "would never move forward");
-    }
-}
-
 pub async fn thumb(session: &Session, storage: u64, id: u64, dest: &Path) -> Res<Value> {
     let storage = session.storage(storage).await?;
     let from = ObjectHandle(id);
@@ -106,4 +86,24 @@ pub async fn thumb(session: &Session, storage: u64, id: u64, dest: &Path) -> Res
     };
     tokio::fs::write(dest, bytes).await?;
     Ok(json!({}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mp4_box;
+
+    #[test]
+    fn reads_video_boxes_and_refuses_nonsense() {
+        let mut head = [0u8; 16];
+        head[..8].copy_from_slice(b"\0\0\0\x20ftyp");
+        assert_eq!(mp4_box(&head, 100), Some((*b"ftyp", 32)));
+        assert_eq!(mp4_box(&head, 10), None, "longer than the file");
+        head[..8].copy_from_slice(b"\0\0\0\x01mdat");
+        head[8..].copy_from_slice(&(5u64 << 30).to_be_bytes());
+        assert_eq!(mp4_box(&head, 6 << 30), Some((*b"mdat", 5 << 30)));
+        head[..4].copy_from_slice(&[0, 0, 0, 0]);
+        assert_eq!(mp4_box(&head, 77), Some((*b"mdat", 77)));
+        head[..4].copy_from_slice(&[0, 0, 0, 3]);
+        assert_eq!(mp4_box(&head, 77), None, "would never move forward");
+    }
 }
