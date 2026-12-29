@@ -41,3 +41,6 @@ GitHub account.
 ## Deleting
 
 Deleting from the phone is permanent, and Scoot asks first. It never deletes anything on the phone as part of a backup.
+
+**Move to Mac…** deletes too, but one file at a time, and only after the copy has the full size, has been written to the Mac's
+disk, and the phone confirms it still has the same file. If any of that fails, the file stays on the phone and Scoot says so.

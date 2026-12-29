@@ -7,6 +7,8 @@ import Observation
     let toMac: Bool
     let label: String
     let isBackup: Bool
+    /// The originals are deleted from the phone as they arrive.
+    let isMove: Bool
     var state = State.active
     var bytes = 0
     var total = 0
@@ -41,10 +43,11 @@ import Observation
     @ObservationIgnored private var sample: (time: Date, bytes: Int)?
     @ObservationIgnored private var began: Date?
 
-    init(toMac: Bool, label: String, isBackup: Bool = false) {
+    init(toMac: Bool, label: String, isBackup: Bool = false, isMove: Bool = false) {
         self.toMac = toMac
         self.label = label
         self.isBackup = isBackup
+        self.isMove = isMove
     }
 
     var fraction: Double? { total > 0 ? min(1, Double(bytes) / Double(total)) : nil }

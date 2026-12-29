@@ -329,6 +329,16 @@ func run() async throws {
     await until("the phone’s names are checked too") { asked.last == ["ONE.txt"] }
     check(browser.active.isEmpty, "and nothing is copied when the answer is no")
 
+    // Move something, which takes it off the phone.
+    try files.createDirectory(at: phone.appending(path: "Leaving/Now"), withIntermediateDirectories: true)
+    try "bye".write(to: phone.appending(path: "Leaving/Now/bye.txt"), atomically: false, encoding: .utf8)
+    browser.refresh()
+    await until("a new folder appears") { browser.items.contains { $0.name == "Leaving" } }
+    browser.move([item("Leaving")], to: mac)
+    await until("and can be moved") { browser.transfers.last?.isMove == true && browser.transfers.last?.state == .finished }
+    check(text(mac.appending(path: "Leaving/Now/bye.txt")) == "bye" && !files.fileExists(atPath: phone.appending(path: "Leaving").path), "so it’s on the Mac and no longer on the phone")
+    await until("and gone from the list") { !browser.items.contains { $0.name == "Leaving" } }
+
     // Cancel a copy part-way, as the X button does.
     let big = browser.copyToMac([item("big.mov")], to: mac)!
     await until("a big copy makes progress") { big.bytes > 0 }

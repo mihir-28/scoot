@@ -471,17 +471,18 @@ import SwiftUI
     }
 
     @discardableResult
-    func copyToMac(_ list: [Item], to folder: URL, names: [Int: String] = [:], skip: Bool = false,
+    func copyToMac(_ list: [Item], to folder: URL, names: [Int: String] = [:], skip: Bool = false, remove: Bool = false,
                    then finish: @escaping (Result<[URL], any Error>) -> Void = { _ in }) -> Transfer? {
         guard let place, !list.isEmpty else { return nil }
         let picks = list.map { item -> [String: Any] in
             var pick: [String: Any] = ["id": item.id]
             pick["name"] = names[item.id]
-            pick["known"] = item.known
+            // Before anything is deleted, the phone has to say itself what this is.
+            if !remove { pick["known"] = item.known }
             return pick
         }
-        let transfer = Transfer(toMac: true, label: Self.describe(list.map(\.name)))
-        begin(transfer, "get", place, ["items": picks, "dest": folder.path, "skip": skip], finish)
+        let transfer = Transfer(toMac: true, label: Self.describe(list.map(\.name)), isMove: remove)
+        begin(transfer, "get", place, ["items": picks, "dest": folder.path, "skip": skip, "remove": remove], finish)
         return transfer
     }
 
@@ -597,6 +598,28 @@ import SwiftUI
         panel.prompt = "Save"
         panel.message = "Choose where to save \(Self.describe(list.map(\.name)))."
         if panel.runModal() == .OK, let url = panel.url { save(list, to: url) }
+    }
+
+    func moveToFolder() {
+        let list = selected
+        guard canWrite, !list.isEmpty else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Move"
+        panel.message = "Choose where to move \(Self.describe(list.map(\.name))). Each file is deleted from the phone once it’s on the Mac. You can’t undo that."
+        if panel.runModal() == .OK, let url = panel.url { move(list, to: url) }
+    }
+
+    func move(_ list: [Item], to folder: URL) {
+        copyToMac(list, to: folder, remove: true) { [weak self] _ in
+            // However it ended, some of it may be gone from the phone.
+            guard let self else { return }
+            cache = [:]
+            refresh()
+            gather()
+        }
     }
 
     func addFiles() {

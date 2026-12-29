@@ -272,6 +272,44 @@ fn copying_again_can_skip_what_is_there() {
 }
 
 #[test]
+fn moving_deletes_only_what_arrived() {
+    let fill = |p: &Path| {
+        for name in ["Trip/Day 1/a.jpg", "Trip/Day 2/b.jpg", "Trip/Day 2/bad.jpg", "Whole/In/c.jpg", "Android/data/d.txt", "one.txt", "stays.txt"] {
+            fs::create_dir_all(p.join(name).parent().unwrap()).unwrap();
+            fs::write(p.join(name), name).unwrap();
+        }
+    };
+    let mut rig = Rig::with(fill, Some("Trip/Day 2/bad.jpg"));
+    let (mac, phone) = (rig.mac.path().to_path_buf(), rig.phone.path().to_path_buf());
+    fs::write(mac.join("one.txt"), "one.txt").unwrap();
+    let items: Vec<_> = ["Trip", "Whole", "Android", "one.txt"].map(|n| json!({"id": rig.find(n)})).into();
+    // Even when asked to skip: what was on the Mac already proves nothing.
+    let result = rig.done(json!({"cmd": "get", "items": items, "dest": mac, "remove": true, "skip": true}));
+    assert_eq!((&result["copied"], &result["there"], &result["skipped"], &result["failed"]), (&json!(5), &json!(0), &json!(1), &json!([])), "{result}");
+    assert_eq!(tree(&phone), ["Android", "Android/data", "Trip", "Trip/Day 2", "Trip/Day 2/bad.jpg", "stays.txt"]);
+    for (copy, text) in [("Trip/Day 1/a.jpg", "Trip/Day 1/a.jpg"), ("Trip/Day 2/b.jpg", "Trip/Day 2/b.jpg"), ("Whole/In/c.jpg", "Whole/In/c.jpg"), ("one 2.txt", "one.txt")] {
+        assert_eq!(fs::read_to_string(mac.join(copy)).unwrap(), text);
+    }
+}
+
+#[test]
+fn cancelling_a_move_keeps_the_rest_on_the_phone() {
+    let mut rig = Rig::new(|p| {
+        fs::create_dir(p.join("Trip")).unwrap();
+        sparse(p.join("Trip/big.mov"), 6 << 30);
+        fs::write(p.join("first.txt"), b"first").unwrap();
+    });
+    let mac = rig.mac.path().to_path_buf();
+    let items = json!([{"id": rig.find("first.txt")}, {"id": rig.find("Trip")}]);
+    let id = rig.ask(json!({"cmd": "get", "items": items, "dest": mac, "remove": true}));
+    while { let e = rig.event(); !(e["id"] == id && e["type"] == "progress" && e["bytes"].as_u64() > Some(1 << 20)) } {}
+    writeln!(rig.stdin, "{}", json!({"cancel": id})).unwrap();
+    assert_eq!(rig.answer(id).0["cancelled"], true);
+    assert_eq!(tree(rig.phone.path()), ["Trip", "Trip/big.mov"]);
+    assert_eq!(tree(&mac), ["Trip", "first.txt"]);
+}
+
+#[test]
 fn cancelling_a_copy_to_the_mac_leaves_nothing_and_browsing_still_works() {
     let mut rig = Rig::new(|p| {
         sparse(p.join("big.mov"), 6 << 30);

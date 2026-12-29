@@ -46,6 +46,7 @@ struct Commands: SwiftUI.Commands {
                 .keyboardShortcut("s").disabled(browser.selection.isEmpty)
             Button("Save To…") { browser.saveToFolder() }
                 .keyboardShortcut("s", modifiers: [.command, .shift]).disabled(browser.selection.isEmpty)
+            Button("Move to Mac…") { browser.moveToFolder() }.disabled(browser.selection.isEmpty || !browser.canWrite)
             Divider()
             Button("Delete…") { browser.confirmingDelete = browser.selected }
                 .keyboardShortcut(.delete).disabled(browser.selection.isEmpty || !browser.canWrite)

@@ -186,6 +186,13 @@ struct TransferToast: View {
             case .failed: "The backup stopped"
             }
         }
+        if t.isMove {
+            return switch t.state {
+            case .active: t.started ? "Moving \(t.label) \(place)" : "Preparing \(t.label)"
+            case .finished: "Moved \(t.label) \(place)"
+            case .failed: "Couldn’t move \(t.label)"
+            }
+        }
         return switch t.state {
         case .active: t.started ? "Copying \(t.label) \(place)" : "Preparing \(t.label)"
         case .finished: t.outcome.copied == 0 && (t.outcome.there ?? 0) > 0 ? "\(t.label) \(t.label.hasPrefix("“") ? "is" : "are") already there" : "Copied \(t.label) \(place)"
@@ -195,9 +202,10 @@ struct TransferToast: View {
 
     private func detail(_ t: Transfer) -> String? {
         switch t.state {
-        case .failed(let why): return t.isBackup ? why + " What’s already saved is kept." : why
+        case .failed(let why): return t.isBackup ? why + " What’s already saved is kept." : t.isMove ? why + " What wasn’t moved is still on the phone." : why
         case .finished:
             let missed = (t.outcome.failed ?? []).count + (t.outcome.skipped ?? 0)
+            if missed > 0, t.isMove { return missed == 1 ? "1 item is still on the phone" : "\(missed) items are still on the phone" }
             if missed > 0 { return missed == 1 ? "1 item wasn’t copied" : "\(missed) items weren’t copied" }
             guard let there = t.outcome.there, there > 0, t.outcome.copied != 0 else { return nil }
             return there == 1 ? "1 file was already there" : "\(there.formatted()) files were already there"

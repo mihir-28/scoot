@@ -107,6 +107,38 @@ async fn find_folder(session: &Session, storage: &Storage, path: &str, cancel: &
     Ok(at)
 }
 
+/// The path of a folder, such as DCIM/Camera, or nothing for the top. `None` if the phone won't say.
+async fn path_of(
+    session: &Session,
+    storage: &Storage,
+    folder: ObjectHandle,
+    known: &mut HashMap<ObjectHandle, String>,
+) -> Res<Option<String>> {
+    let (mut names, mut at) = (Vec::new(), folder);
+    while at != ObjectHandle::ROOT {
+        if let Some(path) = known.get(&at) {
+            names.push(path.clone());
+            break;
+        }
+        match session.patient(STALL, storage.get_object_info(at)).await? {
+            Ok(o) if names.len() < 100 => {
+                names.push(o.filename);
+                at = o.parent;
+            }
+            Ok(_) => return Ok(None),
+            Err(e) => {
+                let e = Fault::from(e);
+                return if e.ends_session() { Err(e) } else { Ok(None) };
+            }
+        }
+    }
+    names.retain(|n| !n.is_empty());
+    names.reverse();
+    let path = names.join("/");
+    known.insert(folder, path.clone());
+    Ok(Some(path))
+}
+
 /// Progress for one request, sent at most ten times a second.
 struct Meter<'a> {
     hub: &'a Hub,

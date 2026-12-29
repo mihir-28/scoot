@@ -301,6 +301,7 @@ extension Browser {
                 else if !kept.contains(where: { Backup.isInside(path, $0) }) { add("Include in Backup", "arrow.down.to.line") { self.include(path, true) } }
             }
             guard canWrite else { return }
+            add("Move to Mac…", "arrow.right.doc.on.clipboard") { self.moveToFolder() }
             menu.addItem(.separator())
             if chosen.count == 1, let rename { add("Rename", "pencil", rename) }
             add("Delete…", "trash") { self.confirmingDelete = chosen }

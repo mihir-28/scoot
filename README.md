@@ -95,6 +95,7 @@ Narrow it down by kind, size or date, or use those alone to find the biggest fil
 ### And the small things
 
 - **Never overwrites.** Copy a folder again and Scoot can skip what's there, or keep both: a second `photo.jpg` becomes `photo 2.jpg`.
+- **Move to Mac** frees up the phone: each file is deleted from it only once it's safely on the Mac.
 - **No half-finished files.** A file gets its name only once all of it has arrived.
 - **Files over 4 GB** work.
 - **Keep browsing** while something is copying, or **pause** it and let a quicker copy go first.

@@ -45,10 +45,14 @@ pub async fn get(
     picks: &[Pick],
     dest: &Path,
     skip: bool,
+    remove: bool,
     cancel: &Cancel,
 ) -> Res<Value> {
+    // What was there before might only look the same, which isn't enough to delete the original.
+    let skip = skip && !remove;
     let storage = session.storage(storage).await?;
     let (mut files, mut paths, mut failed) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut folders, mut known_paths) = (Vec::new(), HashMap::new());
     let (mut skipped, mut visited) = (0, HashSet::new());
 
     // Look through folders first, so progress is honest from the start.
@@ -78,17 +82,25 @@ pub async fn get(
         }
         let root = if skip { reuse_folder(&dest, &name)? } else { make_folder(&dest, &name)? };
         paths.push(json!(root));
-        let mut todo = vec![(object.handle, root)];
-        while let Some((folder, at)) = todo.pop() {
+        // Android keeps what's in there from being listed, so a folder that looks empty may not be.
+        let secretive = !remove
+            || path_of(session, &storage, object.handle, &mut known_paths)
+                .await?
+                .is_none_or(|p| p.split('/').next().is_some_and(|top| top.eq_ignore_ascii_case("Android")));
+        let mut todo = vec![(object.handle, object.filename, root)];
+        while let Some((folder, title, at)) = todo.pop() {
             if !visited.insert(folder) {
                 continue;
+            }
+            if !secretive {
+                folders.push((folder, title));
             }
             let mut inside = Vec::new();
             skipped += children(session, &storage, Some(folder), cancel, |o, _| inside.push(o)).await?;
             for object in inside {
                 if object.is_folder() {
                     let sub = if skip { reuse_folder(&at, &object.filename)? } else { make_folder(&at, &object.filename)? };
-                    todo.push((object.handle, sub));
+                    todo.push((object.handle, object.filename, sub));
                 } else {
                     let name = object.filename.clone();
                     files.push(Fetch { object, name, parent: Place::Folder(Some(folder)), folder: at.clone(), pick: None });
@@ -108,7 +120,8 @@ pub async fn get(
     let (mut before, mut copied) = (0, 0);
     for (i, file) in files.iter().enumerate() {
         meter.file(i + 1, &file.object.filename);
-        let mut result = fetch(session, &storage, file, file.object.handle, before, &meter, cancel).await;
+        let mut from = file.object.handle;
+        let mut result = fetch(session, &storage, file, from, before, &meter, cancel).await;
         if matches!(result, Err(Fault::Mtp(Error::StaleHandle | Error::NotFound))) {
             // Android renumbers files when it rescans. Find the file again by name, once.
             let parent = match &file.parent {
@@ -123,7 +136,8 @@ pub async fn get(
             })
             .await?;
             if let Some(found) = again {
-                result = fetch(session, &storage, file, found, before, &meter, cancel).await;
+                from = found;
+                result = fetch(session, &storage, file, from, before, &meter, cancel).await;
             }
         }
         match result {
@@ -131,6 +145,12 @@ pub async fn get(
                 copied += 1;
                 if let Some(pick) = file.pick {
                     hub.send(json!({"type": "saved", "id": id, "item": pick}));
+                }
+                if remove && let Err(e) = take_off(session, &storage, file, from, &path).await {
+                    if e.ends_batch() {
+                        return Err(e);
+                    }
+                    failed.push(json!({"name": file.object.filename, "why": format!("It was copied, but it’s still on the phone. {}", e.text())}));
                 }
                 if file.folder == dest {
                     paths.push(json!(path));
@@ -141,8 +161,42 @@ pub async fn get(
         }
         before += file.object.size;
     }
+    // Each folder comes after the one it's in, so going backwards starts with the deepest.
+    for (folder, name) in folders.iter().rev() {
+        cancel.check()?;
+        match drop_empty(session, &storage, *folder, name, cancel).await {
+            Err(e) if e.ends_batch() => return Err(e),
+            // It's still there with what's in it, which does no harm.
+            _ => {}
+        }
+    }
     meter.at(total);
     Ok(outcome(paths, copied, there, skipped, failed))
+}
+
+/// Delete the original, but only once the copy is on the disk for good, and if this is still the
+/// file that was copied.
+async fn take_off(session: &Session, storage: &Storage, file: &Fetch, from: ObjectHandle, copy: &Path) -> Res<()> {
+    tokio::fs::File::open(copy).await?.sync_all().await?;
+    if let Some(folder) = copy.parent() {
+        tokio::fs::File::open(folder).await?.sync_all().await?;
+    }
+    let now = session.patient(STALL, storage.get_object_info(from)).await??;
+    if now.is_folder() || now.filename != file.object.filename || !is_there(copy, now.size) {
+        return Err(Fault::Said("It changed while it was being copied.".into()));
+    }
+    Ok(session.patient(STORING, storage.delete(from)).await??)
+}
+
+/// Deleting a folder takes everything in it along, so look first.
+async fn drop_empty(session: &Session, storage: &Storage, folder: ObjectHandle, name: &str, cancel: &Cancel) -> Res<()> {
+    let now = session.patient(STALL, storage.get_object_info(folder)).await??;
+    let mut inside = 0;
+    let unreadable = children(session, storage, Some(folder), cancel, |_, _| inside += 1).await?;
+    if now.is_folder() && now.filename == name && inside + unreadable == 0 {
+        session.patient(STORING, storage.delete(folder)).await??;
+    }
+    Ok(())
 }
 
 /// The same name and size is taken to be the same file. Dates can't tell: phones don't always keep them.

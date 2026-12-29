@@ -78,6 +78,9 @@ Searching covers names, not what's inside files.
 - **If something is there already**, Scoot asks. **Skip What's There** leaves out files with the same name and size and fills
   up folders you copied before. **Keep Both** gives the new one a number: `photo 2.jpg`. Neither replaces anything. Dragging to
   Finder always keeps both.
+- **To move instead of copy**, right-click and choose **Move to Mac…**. Each file is deleted from the phone only after all of it
+  is safely on the Mac's disk. If you stop halfway, what hasn't been moved is still on the phone. A folder goes once it's
+  empty, except inside `Android`, where the phone may be hiding files. A name that's taken always gets a number.
 - Android doesn't allow `" * / : < > ? \ |` in names. Scoot replaces them with `_` on the way to the phone.
 - Files dropped on the home screen go to the phone's `Download` folder. In **All Files**, they go to the folder you're in.
 - What a phone sends over Wi-Fi arrives in your Downloads folder.

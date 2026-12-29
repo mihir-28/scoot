@@ -33,7 +33,16 @@ enum What {
     Walk { storage: u64 },
     Thumb { storage: u64, item: u64, dest: PathBuf },
     /// `skip` leaves out files that are already there, and fills folders instead of making second ones.
-    Get { storage: u64, items: Vec<files::Pick>, dest: PathBuf, #[serde(default)] skip: bool },
+    /// `remove` moves them: each file is deleted from the phone once it is safely on the Mac.
+    Get {
+        storage: u64,
+        items: Vec<files::Pick>,
+        dest: PathBuf,
+        #[serde(default)]
+        skip: bool,
+        #[serde(default)]
+        remove: bool,
+    },
     Put { storage: u64, parent: Option<u64>, paths: Vec<PathBuf>, #[serde(default)] skip: bool },
     Mkdir { storage: u64, parent: Option<u64>, name: String },
     Rename { storage: u64, parent: Option<u64>, item: u64, name: String },
@@ -65,7 +74,9 @@ async fn run(hub: &Arc<Hub>, req: &Request, cancel: &Cancel) -> Res<Value> {
         What::Gather { storage, roots, whole } => files::gather(hub, s, req.id, *storage, roots, whole, cancel).await,
         What::Walk { storage } => files::walk(hub, s, req.id, *storage, cancel).await,
         What::Thumb { storage, item, dest } => files::thumb(s, *storage, *item, dest).await,
-        What::Get { storage, items, dest, skip } => files::get(hub, s, req.id, *storage, items, dest, *skip, cancel).await,
+        What::Get { storage, items, dest, skip, remove } => {
+            files::get(hub, s, req.id, *storage, items, dest, *skip, *remove, cancel).await
+        },
         What::Put { storage, parent, paths, skip } => files::put(hub, s, req.id, *storage, *parent, paths, *skip, cancel).await,
         What::Mkdir { storage, parent, name } => files::make_dir(s, *storage, *parent, name, cancel).await,
         What::Rename { storage, parent, item, name } => {
@@ -76,7 +87,7 @@ async fn run(hub: &Arc<Hub>, req: &Request, cancel: &Cancel) -> Res<Value> {
     drop(browsing);
     match &result {
         Err(e) if e.ends_session() => hub.reconnect(&req.device, &session),
-        _ if matches!(req.what, What::Put { .. } | What::Delete { .. }) => hub.refresh_space(&req.device).await,
+        _ if matches!(req.what, What::Put { .. } | What::Delete { .. } | What::Get { remove: true, .. }) => hub.refresh_space(&req.device).await,
         _ => {}
     }
     result
