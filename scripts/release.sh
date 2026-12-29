@@ -1,14 +1,14 @@
 #!/bin/zsh
 # Tests Scoot, then updates the copy in Applications and ~/Downloads/Scoot.zip. Stops at the first problem.
 setopt pipefail
-cd "${0:A:h}"
+cd "${0:A:h:h}"
 new=build.noindex/Scoot.app app=/Applications/Scoot.app zip=~/Downloads/Scoot.zip
 services=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 stop() { echo "Stopped: $1"; exit 1; }
 
-./build.sh > $work/build.log 2>&1 & build=$!
-./test.sh > $work/test.log 2>&1 & tests=$!
+scripts/build.sh > $work/build.log 2>&1 & build=$!
+scripts/test.sh > $work/test.log 2>&1 & tests=$!
 wait $build || { grep -E '(error|warning):' $work/build.log; stop "it didn't build"; }
 wait $tests || { grep -E 'error|FAIL|panicked' $work/test.log; stop "a test failed"; }
 defaults delete local.scoot.tests 2>/dev/null

@@ -240,15 +240,15 @@ You need macOS 26 or later, Xcode Command Line Tools with the macOS 26.5 SDK (or
 [Rust](https://rustup.rs).
 
 ```sh
-./build.sh      # makes build.noindex/Scoot.app
-./test.sh       # runs every test, no phone needed
-./release.sh    # tests, then updates /Applications/Scoot.app and ~/Downloads/Scoot.zip
+scripts/build.sh      # makes build.noindex/Scoot.app
+scripts/test.sh       # runs every test, no phone needed
+scripts/release.sh    # tests, then updates /Applications/Scoot.app and ~/Downloads/Scoot.zip
 ```
 
 No phone handy? Point Scoot at a folder and it treats that as one:
 
 ```sh
-./build.sh --pretend
+scripts/build.sh --pretend
 open --env MTP_PRETEND_PHONE=/some/folder "build.noindex/Scoot (Pretend).app"
 ```
 
@@ -339,12 +339,15 @@ over **TCP** on your network.
 
 | Folder | What's in it |
 |---|---|
-| `engine/` | Talks to phones over USB. |
-| `app/Sources/` | The window. `Browser.swift` holds what's on screen, `Index.swift` everything known about the phone for search and sizes, `Backup.swift` the backup, `Updater.swift` the updates, `Wireless.swift` and `QuickShare*.swift` the Wi-Fi side. |
+| `engine/src/` | Talks to phones over USB. `hub.rs` keeps each phone connected, and `files/` lists, copies and edits. |
+| `app/Sources/App/` | Where the app starts, the menus, opening on plug-in, and updates. |
+| `app/Sources/Model/` | What Scoot knows. `Browser.swift` holds what's on screen, `Index.swift` everything on the phone for search and sizes, `Backup.swift` the backup, `Engine.swift` the line to the engine. |
+| `app/Sources/Views/` | The window, one part per file. |
+| `app/Sources/Wireless/` | The Wi-Fi side: Quick Share, both ways. |
+| `app/Resources/` | The icon and `Info.plist`, which holds the version. |
 | `app/Tests/`, `engine/tests/` | Tests that drive the real code against pretend phones, honest and dishonest. |
-| `app/icon.swift` | Draws the app icon. |
+| `scripts/` | Build, test and release. Also draws the icon, and collects the licenses that ship with the app. |
 | `docs/` | The [guide](docs/guide.md), [privacy](docs/privacy.md), and [how to release a version](docs/releasing.md). |
-| `licenses.sh` | Collects the licenses of the libraries inside the engine, which ship with the app. |
 
 Before you change something, it helps to know that:
 
@@ -356,7 +359,7 @@ Before you change something, it helps to know that:
 
 ## Contributing
 
-Issues and pull requests are welcome. Reports from phones other than the one above help most. Please run `./test.sh` before
+Issues and pull requests are welcome. Reports from phones other than the one above help most. Please run `scripts/test.sh` before
 opening a pull request, and add a test for anything that could lose or damage someone's files.
 
 ## Thanks

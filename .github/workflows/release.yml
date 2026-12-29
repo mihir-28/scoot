@@ -15,7 +15,7 @@ jobs:
       # Scoot refuses an update whose version isn't the one its release promised.
       - name: The tag matches Info.plist
         run: |
-          version=$(python3 -c 'import plistlib; print(plistlib.load(open("app/Info.plist", "rb"))["CFBundleShortVersionString"])')
+          version=$(python3 -c 'import plistlib; print(plistlib.load(open("app/Resources/Info.plist", "rb"))["CFBundleShortVersionString"])')
           [[ "v$version" == "$GITHUB_REF_NAME" ]] || { echo "::error::The tag is $GITHUB_REF_NAME, but Info.plist says $version"; exit 1; }
   ci:
     uses: ./.github/workflows/ci.yml

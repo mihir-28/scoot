@@ -21,9 +21,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Engine tests, key: engine, run: ./test.sh engine }
-          - { name: App tests, key: app, run: ./test.sh app }
-          - { name: Build, key: build, run: ./build.sh && ditto -c -k --norsrc --noextattr --keepParent build.noindex/Scoot.app Scoot.zip }
+          - { name: Engine tests, key: engine, run: scripts/test.sh engine }
+          - { name: App tests, key: app, run: scripts/test.sh app }
+          - { name: Build, key: build, run: scripts/build.sh && ditto -c -k --norsrc --noextattr --keepParent build.noindex/Scoot.app Scoot.zip }
     steps:
       - uses: actions/checkout@v5
       # The engine's libraries rarely change, so they're compiled once and kept.

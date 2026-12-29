@@ -1,7 +1,7 @@
 #!/bin/zsh
-# Writes the licenses of the libraries inside mtp-engine, which ask to travel with the app: ./licenses.sh <file>
+# Writes the licenses of the libraries inside mtp-engine, which ask to travel with the app: scripts/licenses.sh <file>
 set -e
-cd "${0:A:h}"
+cd "${0:A:h:h}"
 export PATH="$HOME/.cargo/bin:$PATH"
 cargo metadata --format-version 1 --locked --filter-platform aarch64-apple-darwin --manifest-path engine/Cargo.toml |
   python3 -I -c '

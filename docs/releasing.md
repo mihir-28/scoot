@@ -5,8 +5,8 @@ which lives in [another repository](https://github.com/mihir-28/homebrew-tap) an
 
 ## 1. Publish on GitHub
 
-1. Set the new version in [`app/Info.plist`](../app/Info.plist), under `CFBundleShortVersionString`.
-2. Run `./test.sh`, then commit and push to `main`.
+1. Set the new version in [`app/Resources/Info.plist`](../app/Resources/Info.plist), under `CFBundleShortVersionString`.
+2. Run `scripts/test.sh`, then commit and push to `main`.
 3. Write the release notes in a file outside the repository, then push a tag with them as its message:
 
    ```sh
