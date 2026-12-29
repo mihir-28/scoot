@@ -100,7 +100,12 @@ func findsThings() async throws {
     check(names("BEACH") == ["beach.mp4"] && names("beach", hidden: true).count == 2, "search ignores case, and hidden folders unless they're shown")
     check(names("plage e") == ["Plage é.jpg"] && names("goa mp4") == ["beach.mp4"], "it ignores accents, and words can match the folder")
     check(names("notes", 1).isEmpty && names("map", 1) == ["map.pdf"] && names("  ").isEmpty, "and it can stay inside one folder")
-    let many = Dictionary(uniqueKeysWithValues: (0..<100).map { f in (f == 0 ? Index.top : f, (0..<600).map { item(f * 1000 + $0 + 1000, "IMG_\(f)_\($0).jpg", 1, in: f) } + (f == 0 ? (1..<100).map { item($0, "Folder \($0)") } : [])) })
+    var many: [Int: [Item]] = [:]
+    for f in 0..<100 {
+        let folder = f == 0 ? Index.top : f
+        for n in 0..<600 { many[folder, default: []].append(item(f * 1000 + n + 1000, "IMG_\(f)_\(n).jpg", 1, in: folder)) }
+        if f > 0 { many[Index.top]!.append(item(f, "Folder \(f)")) }
+    }
     let start = Date(), hits = Index.find("img_42 7.jpg", in: many, under: Index.top, hidden: false).count
     check(hits == 60 && Date().timeIntervalSince(start) < 1, "60,000 files are searched in \(Int(Date().timeIntervalSince(start) * 1000)) ms")
 }
