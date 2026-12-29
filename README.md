@@ -60,7 +60,8 @@ folder for each month with their original dates.
 - If the phone can't be read properly, Scoot says so. It never guesses that you're backed up.
 - Nothing is ever deleted from the phone.
 
-It covers photos and videos, not the whole phone. [What's included](docs/guide.md#backing-up)
+Want your documents or music as well? Right-click any folder in All Files and choose **Include in Backup**.
+[What's included](docs/guide.md#backing-up)
 
 <img src="docs/images/backup.png" width="820" alt="A backup in progress: the drawing of the phone fills with water up to 46 percent, with a small progress note at the top right that has pause and cancel buttons">
 

@@ -140,35 +140,46 @@ macro_rules! steady {
 }
 
 /// Everything inside the folders where phones keep photos and videos, wherever they are nested.
-/// Hidden folders are left out: they hold the phone's own thumbnails and deleted items.
+/// Hidden folders are left out: they hold the phone's own thumbnails and deleted items. Folders the
+/// person chose are read whole, with nothing left out.
 pub async fn gather(
     hub: &Hub,
     session: &Session,
     id: u64,
     storage: u64,
     roots: &[String],
+    whole: &[String],
     cancel: &Cancel,
 ) -> Res<Value> {
     let storage = session.storage(storage).await?;
     let (mut skipped, mut missed) = (0, false);
     let (mut visited, mut todo) = (HashSet::new(), Vec::new());
-    for root in roots {
+    // The last one is read first, with all that's in it. Whole folders come last here, so a folder
+    // that is in both lists is read whole.
+    for (root, all) in roots.iter().map(|r| (r, false)).chain(whole.iter().map(|r| (r, true))) {
         match steady!(find_folder(session, &storage, root, cancel)) {
-            Some(Some(folder)) => todo.push((folder, root.clone())),
+            Some(Some(folder)) => todo.push((folder, root.clone(), all)),
             Some(None) => {}
             None => missed = true,
         }
     }
-    while let Some((folder, path)) = todo.pop() {
+    while let Some((folder, path, all)) = todo.pop() {
         if !visited.insert(folder) {
             continue;
         }
-        let Some((items, folders, unread)) = steady!(media_in(session, &storage, folder, &path, cancel)) else {
+        let read = steady!(async {
+            if !all {
+                return media_in(session, &storage, folder, &path, cancel).await;
+            }
+            let (items, folders, unread) = all_in(session, &storage, Some(folder), &path, cancel).await?;
+            Ok((items.into_iter().filter(|i| i["folder"] == false).collect(), folders, unread))
+        });
+        let Some((items, folders, unread)) = read else {
             missed = true;
             continue;
         };
         skipped += unread;
-        todo.extend(folders);
+        todo.extend(folders.into_iter().map(|(folder, path)| (folder, path, all)));
         if !items.is_empty() {
             hub.send(json!({"type": "items", "id": id, "items": items, "folder": path}));
         }
@@ -404,7 +415,7 @@ fn outcome(paths: Vec<Value>, copied: usize, there: usize, skipped: usize, faile
 pub struct Pick {
     id: u64,
     name: Option<String>,
-    /// A folder inside the destination, made if needed.
+    /// A folder inside the destination, such as 2026-12 or Documents/Work, made if needed.
     to: Option<String>,
     /// Sent for a file the Mac side already has the details of, which saves asking the phone again.
     known: Option<Known>,
@@ -453,7 +464,7 @@ pub async fn get(
     for pick in picks {
         cancel.check()?;
         let dest = match &pick.to {
-            Some(sub) => dest.join(names::for_mac(sub)),
+            Some(sub) => sub.split('/').fold(dest.to_path_buf(), |at, part| at.join(names::for_mac(part))),
             None => dest.into(),
         };
         std::fs::create_dir_all(&dest)?;

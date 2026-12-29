@@ -27,7 +27,8 @@ struct Request {
 #[serde(tag = "cmd", rename_all = "snake_case")]
 enum What {
     List { storage: u64, parent: Option<u64> },
-    Gather { storage: u64, roots: Vec<String> },
+    /// Photos and videos in `roots`, and everything in `whole`, hidden folders included.
+    Gather { storage: u64, roots: Vec<String>, #[serde(default)] whole: Vec<String> },
     /// Read the whole phone, for searching and folder sizes.
     Walk { storage: u64 },
     Thumb { storage: u64, item: u64, dest: PathBuf },
@@ -59,7 +60,7 @@ async fn run(hub: &Arc<Hub>, req: &Request, cancel: &Cancel) -> Res<Value> {
     let browsing = if copying || matches!(req.what, What::Walk { .. }) { None } else { Some(s.browsing.read().await) };
     let result = match &req.what {
         What::List { storage, parent } => files::list(hub, s, req.id, *storage, *parent, cancel).await,
-        What::Gather { storage, roots } => files::gather(hub, s, req.id, *storage, roots, cancel).await,
+        What::Gather { storage, roots, whole } => files::gather(hub, s, req.id, *storage, roots, whole, cancel).await,
         What::Walk { storage } => files::walk(hub, s, req.id, *storage, cancel).await,
         What::Thumb { storage, item, dest } => files::thumb(s, *storage, *item, dest).await,
         What::Get { storage, items, dest, skip } => files::get(hub, s, req.id, *storage, items, dest, *skip, cancel).await,

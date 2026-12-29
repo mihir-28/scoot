@@ -32,6 +32,28 @@ import SwiftUI
         folder?.appending(path: phone.replacing("/", with: "_").replacing(":", with: "_"), directoryHint: .isDirectory)
     }
 
+    // MARK: Folders to keep besides photos and videos
+
+    private static let foldersKey = "backupFolders"
+
+    /// Paths on this phone, such as Documents/Work.
+    func folders(for phone: String) -> [String] {
+        (Self.store.dictionary(forKey: Self.foldersKey) as? [String: [String]])?[phone] ?? []
+    }
+
+    func include(_ path: String, _ on: Bool, for phone: String) {
+        var all = Self.store.dictionary(forKey: Self.foldersKey) as? [String: [String]] ?? [:]
+        // Adding a folder covers those inside it.
+        let others = (all[phone] ?? []).filter { !Self.isInside($0, path) }
+        all[phone] = on ? (others + [path]).sorted() : others
+        Self.store.set(all, forKey: Self.foldersKey)
+    }
+
+    /// Whether a path is this folder, or something in it. Android ignores letter case.
+    static func isInside(_ path: String, _ folder: String) -> Bool {
+        (path + "/").lowercased().hasPrefix(folder.lowercased() + "/")
+    }
+
     /// Dates are left out, because phones don't say which time zone theirs are in.
     static func key(_ item: Item) -> String {
         "\(item.path ?? "")/\(item.name)|\(item.size)".replacing("\n", with: " ")
@@ -94,7 +116,20 @@ extension Browser {
 
     func recount() {
         guard let device, !unsure else { return backup.forget() }
-        backup.count(photos + videos, phone: device.name)
+        backup.count(photos + videos + others, phone: device.name)
+    }
+
+    /// The path on the phone of a folder in the list.
+    func path(of item: Item) -> String {
+        let parent = item.path ?? path.map(\.name).joined(separator: "/")
+        return parent.isEmpty ? item.name : parent + "/" + item.name
+    }
+
+    func include(_ path: String, _ on: Bool) {
+        guard let device else { return }
+        backup.include(path, on, for: device.name)
+        backup.forget()
+        gather()
     }
 
     func chooseBackupFolder() -> Bool {
@@ -146,8 +181,10 @@ extension Browser {
         let home: URL
         do { home = try backup.begin(for: device.name) } catch { return alert = error.localizedDescription }
         let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // Photos and videos go by month. Everything else keeps the folders it was in.
+        let kept = Set(others.map(\.id))
         let picks = items.map { item -> [String: Any] in
-            ["id": item.id, "to": Backup.month(item), "known": item.known ?? [:]]
+            ["id": item.id, "to": kept.contains(item.id) ? item.path ?? "" : Backup.month(item), "known": item.known ?? [:]]
         }
         let transfer = Transfer(toMac: true, label: items.count == 1 ? "1 item" : "\(items.count.formatted()) items", isBackup: true)
         begin(transfer, "get", place, ["items": picks, "dest": home.path], reveal: home) { [weak self] id in
@@ -180,7 +217,7 @@ struct BackupButton: View {
                 Button { browser.gather() } label: { Label("Check Again", systemImage: "arrow.clockwise").font(.system(size: 14)) }
                     .buttonStyle(MainAction(wide: true))
             } else if backup.counted, backup.fresh.isEmpty, !browser.backingUp, backup.reachable {
-                Label(browser.photos.isEmpty && browser.videos.isEmpty ? "No photos to back up" : "Everything is backed up", systemImage: "checkmark.circle.fill")
+                Label(browser.photos.isEmpty && browser.videos.isEmpty && browser.others.isEmpty ? "No photos to back up" : "Everything is backed up", systemImage: "checkmark.circle.fill")
                     .font(.system(size: 14, weight: .medium))
                     .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
             } else {
@@ -195,6 +232,13 @@ struct BackupButton: View {
             Menu {
                 Button("Show Backup in Finder", systemImage: "folder") { browser.showBackup() }.disabled(backup.folder == nil || !backup.reachable)
                 Button("Change Backup Folder…", systemImage: "folder.badge.gearshape") { _ = browser.chooseBackupFolder() }.disabled(browser.backingUp)
+                Section("Besides photos and videos") {
+                    let folders = browser.device.map { backup.folders(for: $0.name) } ?? []
+                    ForEach(folders, id: \.self) { folder in
+                        Button("Stop Backing Up “\(folder)”", systemImage: "minus.circle") { browser.include(folder, false) }.disabled(browser.backingUp)
+                    }
+                    Button(folders.isEmpty ? "Right-click a folder in All Files to add it" : "Add More in All Files", systemImage: "plus") { browser.show(.files) }
+                }
             } label: { Image(systemName: "ellipsis").frame(width: 20, height: 26) }
                 .buttonStyle(.glass).controlSize(.large).menuIndicator(.hidden).fixedSize()
                 .help("Backup options")
@@ -207,20 +251,20 @@ struct BackupButton: View {
     private var title: String {
         if paused != nil { return "Resume Backup" }
         if browser.backingUp { return "Backing up…" }
-        if !backup.counted { return "Looking for new photos…" }
+        if !backup.counted { return "Looking for what’s new…" }
         if !backup.reachable { return "Backup drive isn’t connected" }
         let count = backup.fresh.count
         return "Back Up \(count.formatted()) New \(count == 1 ? "Item" : "Items")"
     }
 
     private var note: String? {
-        if troubled { return browser.unsure ? "Scoot couldn’t read all your photos just now" : "Scoot couldn’t open the list of what’s backed up" }
+        if troubled { return browser.unsure ? "Scoot couldn’t read everything just now" : "Scoot couldn’t open the list of what’s backed up" }
         // Always a line here, so the page doesn't shift when a backup starts.
         if browser.backingUp { return "You can keep using Scoot meanwhile" }
         guard backup.counted else { return " " }
         if backup.fresh.isEmpty, browser.unreadableMedia > 0 { return "Except \(browser.unreadableMedia) the phone couldn’t read" }
         guard let folder = backup.folder else {
-            return backup.fresh.isEmpty ? nil : "\(backup.freshBytes.formatted(.byteCount(style: .file))) of photos and videos"
+            return backup.fresh.isEmpty ? nil : "\(backup.freshBytes.formatted(.byteCount(style: .file))) \(browser.others.isEmpty ? "of photos and videos" : "to back up")"
         }
         if !backup.reachable { return "Connect it, or click to choose another folder" }
         if !backup.fresh.isEmpty { return "\(backup.freshBytes.formatted(.byteCount(style: .file))), saved to “\(folder.lastPathComponent)”" }

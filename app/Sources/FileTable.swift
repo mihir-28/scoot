@@ -288,6 +288,11 @@ extension Browser {
             if chosen.count == 1, showsResults { add("Show in Its Folder", "arrow.turn.down.right") { self.reveal(first) } }
             add("Save to Downloads", "arrow.down.circle") { self.saveToDownloads() }
             add("Save To…", "folder") { self.saveToFolder() }
+            if screen == .files, chosen.count == 1, first.folder, let device, !backingUp {
+                let path = path(of: first), kept = backup.folders(for: device.name)
+                if kept.contains(path) { add("Remove from Backup", "minus.circle") { self.include(path, false) } }
+                else if !kept.contains(where: { Backup.isInside(path, $0) }) { add("Include in Backup", "arrow.down.to.line") { self.include(path, true) } }
+            }
             guard canWrite else { return }
             menu.addItem(.separator())
             if chosen.count == 1, let rename { add("Rename", "pencil", rename) }

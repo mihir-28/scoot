@@ -32,14 +32,19 @@ Scoot shows one storage at a time.
 ## Backing up
 
 A backup copies the photos and videos described above from the storage you're looking at. **It isn't a backup of the whole
-phone**: documents, music, messages and apps aren't included. Copy other folders from **All Files**.
+phone**: documents and music aren't included until you add them, and messages and apps can't be.
+
+To add a folder, right-click it in **All Files** and choose **Include in Backup**. Everything in it comes along, hidden files
+too, in the same folders as on the phone. To see or remove the folders you added, click **⋯** next to the backup button. Each
+phone has its own list.
 
 ```
 Your backup folder/
 └── Pixel 9 Pro/            one folder for each phone, by name
     ├── .scoot-backup       the list of what has been saved
     ├── 2026-11/
-    └── 2026-12/            one folder for each month
+    ├── 2026-12/            one folder for each month
+    └── Documents/Work/     a folder you added
 ```
 
 - **What counts as new** is anything not on the list. Scoot goes by the folder, name and size of each file on the phone.

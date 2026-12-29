@@ -379,6 +379,32 @@ fn finds_photos_wherever_they_are_and_makes_previews() {
 }
 
 #[test]
+fn reads_chosen_folders_whole_and_keeps_their_shape() {
+    let mut rig = Rig::new(|p| {
+        for file in ["Pictures/.trash/x.jpg", "Pictures/a.jpg", "Work/.notes/n.txt", "Work/Stickers/s.webp", "Work/plan.pdf", "Pictures/Raw/.r/r.dng"] {
+            fs::create_dir_all(p.join(file).parent().unwrap()).unwrap();
+            fs::write(p.join(file), file).unwrap();
+        }
+    });
+    let id = rig.ask(json!({"cmd": "gather", "roots": ["Pictures"], "whole": ["Work", "Pictures/Raw", "Gone"]}));
+    let (answer, events) = rig.answer(id);
+    assert_eq!((&answer["result"]["missed"], &answer["result"]["skipped"]), (&json!(false), &json!(0)), "{answer}");
+    let mut found = Vec::new();
+    for e in events.iter().filter(|e| e["id"] == id) {
+        for i in e["items"].as_array().unwrap() {
+            found.push((format!("{}/{}", e["folder"].as_str().unwrap(), i["name"].as_str().unwrap()), i["id"].as_u64().unwrap()));
+        }
+    }
+    found.sort();
+    let names: Vec<_> = found.iter().map(|f| f.0.as_str()).collect();
+    assert_eq!(names, ["Pictures/Raw/.r/r.dng", "Pictures/a.jpg", "Work/.notes/n.txt", "Work/Stickers/s.webp", "Work/plan.pdf"]);
+    let dest = rig.mac.path().join("Backup");
+    let items = json!([{"id": found[2].1, "to": "Work/.notes"}, {"id": found[4].1, "to": "Work/../.."}]);
+    rig.done(json!({"cmd": "get", "items": items, "dest": dest}));
+    assert_eq!(tree(rig.mac.path()), ["Backup", "Backup/Work", "Backup/Work/.notes", "Backup/Work/.notes/n.txt", "Backup/Work/_", "Backup/Work/_/_", "Backup/Work/_/_/plan.pdf"]);
+}
+
+#[test]
 fn previews_a_long_video_without_reading_it_all() {
     let size = 2u64 << 30;
     let index: Vec<u8> = [&(5_000_008u32.to_be_bytes())[..], b"moov", &vec![7u8; 5_000_000]].concat();

@@ -443,6 +443,19 @@ func run() async throws {
     browser.backUp()
     await until("the next backup finishes it") { !browser.backingUp && browser.backup.fresh.isEmpty }
     check(tree(home) == ["2026-01/long.mp4", "2026-01/same 2.jpg", "2026-01/same.jpg"], "without copying anything twice: \(tree(home))")
+    // Folders of other things can come along, and keep their shape.
+    try add("Documents/Work/plan.pdf", 70, "2026-01-07"); try add("Documents/Work/.old/scan.jpg", 80, "2026-01-07"); try add("Documents/other.txt", 5, "2026-01-07")
+    browser.include("Documents/Work", true)
+    await until("a chosen folder is counted, hidden files too") { !browser.gathering && Set(browser.backup.fresh.map(\.name)) == ["plan.pdf", "scan.jpg"] }
+    check(!browser.photos.contains { $0.name == "scan.jpg" }, "without its pictures joining the photos")
+    browser.backUp()
+    await until("and backed up") { !browser.backingUp && browser.backup.fresh.isEmpty && browser.backup.counted }
+    check(files.fileExists(atPath: home.appending(path: "Documents/Work/plan.pdf").path) && files.fileExists(atPath: home.appending(path: "Documents/Work/.old/scan.jpg").path), "in the same folders as on the phone")
+    browser.backup.include("Documents", true, for: "x"); browser.backup.include("documents/a", false, for: "x")
+    check(browser.backup.folders(for: "x") == ["Documents"] && browser.backup.folders(for: browser.device!.name) == ["Documents/Work"], "each phone has its own list")
+    browser.include("Documents/Work", false)
+    await until("it can be left out again") { !browser.gathering && browser.others.isEmpty && browser.backup.counted }
+
     // A record that can't be opened must not look like a fresh start, or like a finished backup.
     let record = home.appending(path: Backup.recordName).path
     try files.setAttributes([.posixPermissions: 0], ofItemAtPath: record)
@@ -473,7 +486,7 @@ func run() async throws {
 
 Task { @MainActor in
     do { try await run() } catch { check(false, "\(error)") }
-    Backup.store.removeObject(forKey: "backupFolder")
+    Backup.store.removeObject(forKey: "backupFolder"); Backup.store.removeObject(forKey: "backupFolders")
     print(failures == 0 ? "All passed" : "\(failures) failed")
     exit(failures == 0 ? 0 : 1)
 }

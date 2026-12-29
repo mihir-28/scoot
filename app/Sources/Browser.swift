@@ -99,6 +99,8 @@ import SwiftUI
     private(set) var root: [Item] = []
     private(set) var photos: [Item] = []
     private(set) var videos: [Item] = []
+    /// What's in the folders chosen for the backup, apart from the photos and videos above.
+    private(set) var others: [Item] = []
     private(set) var gathering = false
     /// The last search for photos couldn't be completed, so nothing may be concluded from it.
     private(set) var unsure = false
@@ -222,6 +224,7 @@ import SwiftUI
         root = []
         photos = []
         videos = []
+        others = []
         album = nil
         albums = [:]
         unsure = false
@@ -270,6 +273,15 @@ import SwiftUI
     private static let photoTypes: Set = ["jpg", "jpeg", "png", "heic", "heif", "webp", "gif", "dng", "avif", "bmp"]
     private static let videoTypes: Set = ["mp4", "mov", "mkv", "webm", "3gp", "m4v", "avi"]
 
+    /// Whether this is where photos and videos live, by the engine's own rules. If so, the path is
+    /// spelled the usual way, because the backup knows files by their path.
+    static func mediaPath(_ path: String) -> String? {
+        guard let root = mediaFolders.first(where: { Backup.isInside(path, $0) }) else { return nil }
+        let rest = path.dropFirst(root.count)
+        guard !rest.split(separator: "/").contains(where: { $0.hasPrefix(".") || $0.lowercased().contains("sticker") }) else { return nil }
+        return root + rest
+    }
+
     private func inAlbum(_ items: [Item]) -> [Item] {
         guard let album else { return items }
         return items.filter { Self.album($0.path) == album }
@@ -299,14 +311,15 @@ import SwiftUI
         gatherTask?.cancel()
         guard let device, device.state == .ready, let storageID else { return }
         gathering = true
+        let chosen = backup.folders(for: device.name)
         gatherTask = Task {
             var found: [Item] = [], complete = false
             for wait in [0.0, 1, 3] where !complete {
                 try? await Task.sleep(for: .seconds(wait))
                 guard !Task.isCancelled else { return }
                 found = []
-                let outcome = try? await engine.run("gather", device: device.id, storage: storageID, ["roots": Self.mediaFolders]) {
-                    let folder = $0.folder
+                let outcome = try? await engine.run("gather", device: device.id, storage: storageID, ["roots": Self.mediaFolders, "whole": chosen]) {
+                    let folder = $0.folder.map { Self.mediaPath($0) ?? $0 }
                     found += ($0.items ?? []).map { var item = $0; item.path = folder; return item }
                 }
                 guard !Task.isCancelled else { return }
@@ -323,10 +336,17 @@ import SwiftUI
             }
             let newest = found.sorted { ($0.modified ?? 0, $0.id) > ($1.modified ?? 0, $1.id) }
             func only(_ types: Set<String>) -> [Item] {
-                newest.filter { types.contains(($0.name as NSString).pathExtension.lowercased()) }
+                newest.filter {
+                    types.contains(($0.name as NSString).pathExtension.lowercased())
+                        && (chosen.isEmpty || !$0.name.hasPrefix(".") && Self.mediaPath($0.path ?? "") != nil)
+                }
             }
             photos = only(Self.photoTypes)
             videos = only(Self.videoTypes)
+            let media = Set((photos + videos).map(\.id))
+            others = chosen.isEmpty ? [] : newest.filter { item in
+                !media.contains(item.id) && chosen.contains { Backup.isInside(item.path ?? "", $0) }
+            }
             gathering = false
             albums = [.photos: Self.albums(in: photos), .videos: Self.albums(in: videos)]
             if let album, !(albums[screen] ?? []).contains(where: { $0.name == album }) { self.album = nil }
@@ -582,18 +602,18 @@ import SwiftUI
                 } else {
                     transfer.state = .failed(error.localizedDescription)
                 }
-                if transfer.toMac, let folder = fields["dest"] as? String { removeLeftovers(in: folder) }
+                if transfer.toMac, let folder = fields["dest"] as? String { removeLeftovers(in: folder, deep: transfer.isBackup) }
                 finish(.failure(error))
             }
         }
     }
 
     /// The helper cleans up after itself, unless it was the helper that failed.
-    private func removeLeftovers(in folder: String) {
+    private func removeLeftovers(in folder: String, deep: Bool) {
         guard let crashed = engine.crashed else { return }
         let inside = { (path: String) in ((try? FileManager.default.contentsOfDirectory(atPath: path)) ?? []).map { path + "/" + $0 } }
-        // A backup's files are one level down, in the folder for their month.
-        for path in inside(folder) + inside(folder).flatMap(inside)
+        let everything = { (FileManager.default.enumerator(atPath: folder)?.allObjects as? [String] ?? []).map { folder + "/" + $0 } }
+        for path in deep ? everything() : inside(folder)
         where (path as NSString).lastPathComponent.hasPrefix(".mtp-\(crashed)-") {
             try? FileManager.default.removeItem(atPath: path)
         }
@@ -706,6 +726,7 @@ import SwiftUI
             guard let self, (outcome.failed ?? []).isEmpty else { return }
             photos.removeAll { gone.contains($0.id) }
             videos.removeAll { gone.contains($0.id) }
+            others.removeAll { gone.contains($0.id) }
             selection.subtract(gone)
             cache = [:]
             Task { await self.index.remove(gone); self.find() }
