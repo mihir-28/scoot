@@ -23,6 +23,6 @@ Every new feature adds one to the version. Versions look like `0.13`, or `0.13.1
 |---|---|
 | `0.3` | The first release: browsing, backup, and Quick Share over Wi-Fi |
 | `0.7` | Four: pausing, searching the whole phone, folder sizes, updates inside the app |
-| `0.13`, next | Six: skipping what's there, backing up any folder, search filters, the list of copies, moving to the Mac, carrying on after the cable comes out |
+| `0.13` | Six: skipping what's there, backing up any folder, search filters, the list of copies, moving to the Mac, carrying on after the cable comes out |
 
 To publish one, see [Releasing a new version](releasing.md).
