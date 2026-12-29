@@ -1,7 +1,7 @@
 # Releasing a new version
 
 For maintainers. A release has two parts: the version on GitHub, which is what Scoot's own updates use, and the Homebrew cask,
-which lives in [another repository](https://github.com/mihir-28/homebrew-tap) and **is updated by the release workflow**.
+which lives in [another repository](https://github.com/mihir-28/homebrew-tap) and **is updated by the same workflow**.
 
 ## 1. Publish on GitHub
 
@@ -14,19 +14,24 @@ which lives in [another repository](https://github.com/mihir-28/homebrew-tap) an
    git push origin v0.8
    ```
 
-The [release workflow](../.github/workflows/release.yml) tests and builds at the same time, then publishes `Scoot.zip`.
+One [workflow](../.github/workflows/scoot.yml) does the rest. Each step starts once those before it have passed:
+
+```
+Engine tests ─┐
+App tests ────┼─ Publish ── Homebrew
+Build ────────┤
+Version ──────┘
+```
+
+A push without a tag runs the tests and the build, and stops there.
 
 **The tag has to match `Info.plist`**: `v0.8` for `0.8`. If they differ, nothing is published, because Scoot would refuse to
 install the update.
 
 ## 2. Homebrew follows
 
-Once the release is out, the [Homebrew workflow](../.github/workflows/homebrew.yml) puts its version and checksum in the cask.
-If that step ever fails, run it again:
-
-```sh
-gh workflow run homebrew.yml -R mihir-28/scoot
-```
+Once the release is out, the last step puts its version and checksum in the cask. If it ever fails, open the run on GitHub and
+choose **Re-run failed jobs**. The release itself isn't made again.
 
 It writes to the tap with a deploy key, kept in this repository's `TAP_DEPLOY_KEY` secret. The key works for the tap only.
 

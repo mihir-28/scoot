@@ -1,0 +1,126 @@
+# Everything GitHub does for Scoot, as one tree. Each step starts once those before it have passed.
+#
+#   Engine tests ─┐
+#   App tests ────┼─ Publish ── Homebrew
+#   Build ────────┤
+#   Version ──────┘
+#
+# Every push and pull request runs the tests and the build. Only a version tag goes on to publish. Its message becomes the
+# release notes:
+#   git tag -a v0.2 --cleanup=whitespace -F notes.md && git push origin v0.2
+name: Scoot
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: scoot-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+jobs:
+  engine:
+    name: Engine tests
+    # A pull request from this repository has already been tested as a push.
+    if: &once github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - &checkout
+        uses: actions/checkout@v5
+      # The engine's libraries rarely change, so they're compiled once and kept.
+      - &libraries
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+          key: ${{ github.job }}-${{ runner.arch }}-${{ hashFiles('engine/Cargo.lock', 'engine/Cargo.toml') }}
+      - run: scripts/test.sh engine
+
+  app:
+    name: App tests
+    if: *once
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *libraries
+      - run: scripts/test.sh app
+
+  build:
+    name: Build
+    if: *once
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *libraries
+      - run: scripts/build.sh
+      - run: ditto -c -k --norsrc --noextattr --keepParent build.noindex/Scoot.app Scoot.zip
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Scoot
+          path: Scoot.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  version:
+    name: Version
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - *checkout
+      # Scoot refuses an update whose version isn't the one its release promised.
+      - name: The tag matches Info.plist
+        run: |
+          version=$(python3 -c 'import plistlib; print(plistlib.load(open("app/Resources/Info.plist", "rb"))["CFBundleShortVersionString"])')
+          [[ "v$version" == "$GITHUB_REF_NAME" ]] || { echo "::error::The tag is $GITHUB_REF_NAME, but Info.plist says $version"; exit 1; }
+
+  publish:
+    name: Publish
+    needs: [engine, app, build, version]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - *checkout
+      # Checkout drops the tag's message, so fetch the real tag.
+      - run: git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+      - uses: actions/download-artifact@v6
+        with:
+          name: Scoot
+      - run: gh release create "$GITHUB_REF_NAME" Scoot.zip --verify-tag --title "Scoot ${GITHUB_REF_NAME#v}" --notes-from-tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # Puts the release in the cask, in the homebrew-tap repository. TAP_DEPLOY_KEY can write there and nowhere else.
+  homebrew:
+    name: Homebrew
+    needs: publish
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: mihir-28/homebrew-tap
+          ssh-key: ${{ secrets.TAP_DEPLOY_KEY }}
+      - run: |
+          read -r tag digest < <(gh api "repos/$GITHUB_REPOSITORY/releases/latest" \
+            --jq '.tag_name + " " + (.assets[] | select(.name == "Scoot.zip") | .digest)')
+          version=${tag#v} sha=${digest#sha256:} cask=Casks/scoot-app.rb
+          [[ $version =~ ^[0-9]+(\.[0-9]+)*$ && $sha =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Unexpected release: $tag $digest"; exit 1; }
+          sed -i -E "s/^  version \".*\"/  version \"$version\"/; s/^  sha256 \".*\"/  sha256 \"$sha\"/" $cask
+          grep -q "version \"$version\"" $cask && grep -q "sha256 \"$sha\"" $cask
+          if git diff --quiet; then echo "Already on $version"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Update Scoot to $version"
+          git push
