@@ -1,7 +1,7 @@
 # Releasing a new version
 
 For maintainers. A release has two parts: the version on GitHub, which is what Scoot's own updates use, and the Homebrew cask,
-which lives in [another repository](https://github.com/mihir-28/homebrew-tap) and **follows by itself** within about an hour.
+which lives in [another repository](https://github.com/mihir-28/homebrew-tap) and **is updated by the release workflow**.
 
 ## 1. Publish on GitHub
 
@@ -21,12 +21,14 @@ install the update.
 
 ## 2. Homebrew follows
 
-A workflow in the tap looks for a new release every hour and changes the cask's version and checksum. To have it look right
-away:
+Once the release is out, the [Homebrew workflow](../.github/workflows/homebrew.yml) puts its version and checksum in the cask.
+If that step ever fails, run it again:
 
 ```sh
-gh workflow run update.yml -R mihir-28/homebrew-tap
+gh workflow run homebrew.yml -R mihir-28/scoot
 ```
+
+It writes to the tap with a deploy key, kept in this repository's `TAP_DEPLOY_KEY` secret. The key works for the tap only.
 
 Never replace `Scoot.zip` in a published release. The cask's checksum would no longer match. Publish a new version instead.
 

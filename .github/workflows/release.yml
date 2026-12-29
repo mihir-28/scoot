@@ -35,3 +35,8 @@ jobs:
       - run: gh release create "$GITHUB_REF_NAME" Scoot.zip --verify-tag --title "Scoot ${GITHUB_REF_NAME#v}" --notes-from-tag
         env:
           GH_TOKEN: ${{ github.token }}
+  homebrew:
+    needs: release
+    uses: ./.github/workflows/homebrew.yml
+    secrets:
+      TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
