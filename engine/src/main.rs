@@ -31,8 +31,9 @@ enum What {
     /// Read the whole phone, for searching and folder sizes.
     Walk { storage: u64 },
     Thumb { storage: u64, item: u64, dest: PathBuf },
-    Get { storage: u64, items: Vec<files::Pick>, dest: PathBuf },
-    Put { storage: u64, parent: Option<u64>, paths: Vec<PathBuf> },
+    /// `skip` leaves out files that are already there, and fills folders instead of making second ones.
+    Get { storage: u64, items: Vec<files::Pick>, dest: PathBuf, #[serde(default)] skip: bool },
+    Put { storage: u64, parent: Option<u64>, paths: Vec<PathBuf>, #[serde(default)] skip: bool },
     Mkdir { storage: u64, parent: Option<u64>, name: String },
     Rename { storage: u64, parent: Option<u64>, item: u64, name: String },
     Delete { storage: u64, items: Vec<u64> },
@@ -61,8 +62,8 @@ async fn run(hub: &Arc<Hub>, req: &Request, cancel: &Cancel) -> Res<Value> {
         What::Gather { storage, roots } => files::gather(hub, s, req.id, *storage, roots, cancel).await,
         What::Walk { storage } => files::walk(hub, s, req.id, *storage, cancel).await,
         What::Thumb { storage, item, dest } => files::thumb(s, *storage, *item, dest).await,
-        What::Get { storage, items, dest } => files::get(hub, s, req.id, *storage, items, dest, cancel).await,
-        What::Put { storage, parent, paths } => files::put(hub, s, req.id, *storage, *parent, paths, cancel).await,
+        What::Get { storage, items, dest, skip } => files::get(hub, s, req.id, *storage, items, dest, *skip, cancel).await,
+        What::Put { storage, parent, paths, skip } => files::put(hub, s, req.id, *storage, *parent, paths, *skip, cancel).await,
         What::Mkdir { storage, parent, name } => files::make_dir(s, *storage, *parent, name, cancel).await,
         What::Rename { storage, parent, item, name } => {
             files::rename(s, *storage, *parent, *item, name, cancel).await

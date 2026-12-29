@@ -490,8 +490,33 @@ import SwiftUI
         names.count == 1 ? "“\(names[0])”" : "\(names.count) items"
     }
 
+    enum Clash { case skip, keepBoth }
+    /// Asks what to do about names that are taken. Nil means don't copy.
+    @ObservationIgnored var askAboutClash: ([String]) -> Clash? = { names in
+        let alert = NSAlert()
+        alert.messageText = names.count == 1 ? "“\(names[0])” is already there" : "\(names.count) of these are already there"
+        alert.informativeText = "You can skip files with the same name and size, and copy only what’s missing or different. Nothing is replaced either way."
+        alert.addButton(withTitle: "Skip What’s There")
+        alert.addButton(withTitle: "Keep Both")
+        alert.addButton(withTitle: "Cancel")
+        return switch alert.runModal() {
+        case .alertFirstButtonReturn: .skip
+        case .alertSecondButtonReturn: .keepBoth
+        default: nil
+        }
+    }
+
+    /// Copy to a folder the person chose, asking first if some of it is there already.
+    func save(_ list: [Item], to folder: URL) {
+        let taken = list.map(\.name).filter {
+            FileManager.default.fileExists(atPath: folder.appending(path: $0.replacing("/", with: "_")).path)
+        }
+        if taken.isEmpty { copyToMac(list, to: folder) }
+        else if let answer = askAboutClash(taken) { copyToMac(list, to: folder, skip: answer == .skip) }
+    }
+
     @discardableResult
-    func copyToMac(_ list: [Item], to folder: URL, names: [Int: String] = [:],
+    func copyToMac(_ list: [Item], to folder: URL, names: [Int: String] = [:], skip: Bool = false,
                    then finish: @escaping (Result<[URL], any Error>) -> Void = { _ in }) -> Transfer? {
         guard let place, !list.isEmpty else { return nil }
         let picks = list.map { item -> [String: Any] in
@@ -501,7 +526,7 @@ import SwiftUI
             return pick
         }
         let transfer = Transfer(toMac: true, label: Self.describe(list.map(\.name)))
-        begin(transfer, "get", place, ["items": picks, "dest": folder.path], finish)
+        begin(transfer, "get", place, ["items": picks, "dest": folder.path, "skip": skip], finish)
         return transfer
     }
 
@@ -509,8 +534,19 @@ import SwiftUI
     func copyToPhone(_ urls: [URL], into folder: Item? = nil) {
         guard let place, canWrite, !urls.isEmpty else { return }
         let parent = folder?.id ?? (screen == .files && !showsResults ? place.folder : shortcut("Download")?.id)
+        let there = cache[Place(device: place.device, storage: place.storage, folder: parent)] ?? index.contents(of: parent) ?? []
+        let names = Set(there.map { $0.name.lowercased() })
+        let taken = urls.map(\.lastPathComponent).filter { names.contains($0.lowercased()) }
+        guard !taken.isEmpty else { return put(urls, into: parent, place) }
+        // Finder waits for a drop to end, so answer it before asking.
+        DispatchQueue.main.async { [self] in
+            if let answer = askAboutClash(taken) { put(urls, into: parent, place, skip: answer == .skip) }
+        }
+    }
+
+    private func put(_ urls: [URL], into parent: Int?, _ place: Place, skip: Bool = false) {
         let transfer = Transfer(toMac: false, label: Self.describe(urls.map(\.lastPathComponent)))
-        begin(transfer, "put", place, ["paths": urls.map(\.path), "parent": parent as Any? ?? NSNull()]) { [weak self] _ in
+        begin(transfer, "put", place, ["paths": urls.map(\.path), "parent": parent as Any? ?? NSNull(), "skip": skip]) { [weak self] _ in
             guard let self else { return }
             cache[Place(device: place.device, storage: place.storage, folder: parent)] = nil
             if self.place == place { refresh() }
@@ -579,7 +615,7 @@ import SwiftUI
     func dismiss(_ transfer: Transfer) { transfers.removeAll { $0.id == transfer.id } }
 
     func saveToDownloads() {
-        copyToMac(selected, to: .downloadsDirectory)
+        save(selected, to: .downloadsDirectory)
     }
 
     /// The total, unless a folder is included whose size isn't known.
@@ -596,7 +632,7 @@ import SwiftUI
         panel.canCreateDirectories = true
         panel.prompt = "Save"
         panel.message = "Choose where to save \(Self.describe(list.map(\.name)))."
-        if panel.runModal() == .OK, let url = panel.url { copyToMac(list, to: url) }
+        if panel.runModal() == .OK, let url = panel.url { save(list, to: url) }
     }
 
     func addFiles() {

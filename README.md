@@ -92,7 +92,7 @@ thing is. Capitals and accents don't matter, and words can match the folder too:
 
 ### And the small things
 
-- **Never overwrites.** A second `photo.jpg` becomes `photo 2.jpg`.
+- **Never overwrites.** Copy a folder again and Scoot can skip what's there, or keep both: a second `photo.jpg` becomes `photo 2.jpg`.
 - **No half-finished files.** A file gets its name only once all of it has arrived.
 - **Files over 4 GB** work.
 - **Keep browsing** while something is copying, or **pause** it and let a quicker copy go first.

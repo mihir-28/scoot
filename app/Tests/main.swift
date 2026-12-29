@@ -307,6 +307,18 @@ func run() async throws {
     await until("and copies it into that folder") { text(phone.appending(path: "DCIM/Album/song.mp3")) == "song" }
     await until("then finishes") { browser.active.isEmpty }
 
+    // Copy the same things again, and choose to skip them.
+    var asked: [[String]] = []
+    browser.askAboutClash = { asked.append($0); return .skip }
+    browser.save([item("one.txt"), item("DCIM")], to: mac)
+    await until("copying again finishes") { browser.transfers.last?.state == .finished }
+    check(asked == [["one.txt", "DCIM"]] && browser.transfers.last?.outcome.copied == 1 && browser.transfers.last?.outcome.there == 3, "after asking, only what’s new is copied")
+    check(!files.fileExists(atPath: mac.appending(path: "one 2.txt").path) && text(mac.appending(path: "DCIM/Album/song.mp3")) == "song", "into the folder that was there")
+    browser.askAboutClash = { asked.append($0); return nil }
+    browser.copyToPhone([mac.appending(path: "ONE.txt")])
+    await until("the phone’s names are checked too") { asked.last == ["ONE.txt"] }
+    check(browser.active.isEmpty, "and nothing is copied when the answer is no")
+
     // Cancel a copy part-way, as the X button does.
     let big = browser.copyToMac([item("big.mov")], to: mac)!
     await until("a big copy makes progress") { big.bytes > 0 }

@@ -244,6 +244,34 @@ fn copies_folders_to_the_phone_and_keeps_both() {
 }
 
 #[test]
+fn copying_again_can_skip_what_is_there() {
+    let mut rig = Rig::new(|p| {
+        fs::create_dir_all(p.join("Trip/Day 1")).unwrap();
+        for (name, text) in [("Trip/a.jpg", "same"), ("Trip/Day 1/b.jpg", "changed!"), ("Trip/Day 1/new.jpg", "new")] {
+            fs::write(p.join(name), text).unwrap();
+        }
+    });
+    let (mac, phone) = (rig.mac.path().to_path_buf(), rig.phone.path().to_path_buf());
+    fs::create_dir_all(mac.join("Trip/Day 1")).unwrap();
+    fs::write(mac.join("Trip/a.jpg"), b"SAME").unwrap();
+    fs::write(mac.join("Trip/Day 1/b.jpg"), b"old").unwrap();
+    let get = json!({"cmd": "get", "items": [{"id": rig.find("Trip")}], "dest": mac, "skip": true});
+    let result = rig.done(get.clone());
+    assert_eq!((&result["copied"], &result["there"]), (&json!(2), &json!(1)), "{result}");
+    assert_eq!(fs::read(mac.join("Trip/a.jpg")).unwrap(), b"SAME", "it was left alone");
+    assert_eq!(fs::read(mac.join("Trip/Day 1/b.jpg")).unwrap(), b"old", "a different file is never replaced");
+    assert_eq!(fs::read(mac.join("Trip/Day 1/b 2.jpg")).unwrap(), b"changed!");
+    assert_eq!(tree(&mac), ["Trip", "Trip/Day 1", "Trip/Day 1/b 2.jpg", "Trip/Day 1/b.jpg", "Trip/Day 1/new.jpg", "Trip/a.jpg"]);
+
+    // And back: the phone has everything but b 2.jpg, and its b.jpg is another size.
+    let put = json!({"cmd": "put", "paths": [mac.join("Trip")], "skip": true});
+    let result = rig.done(put.clone());
+    assert_eq!((&result["copied"], &result["there"]), (&json!(2), &json!(2)), "{result}");
+    assert_eq!(tree(&phone).len(), 7, "one folder, with both versions: {:?}", tree(&phone));
+    assert_eq!(fs::read(phone.join("Trip/Day 1/b.jpg")).unwrap(), b"changed!", "the phone's own file is never replaced");
+}
+
+#[test]
 fn cancelling_a_copy_to_the_mac_leaves_nothing_and_browsing_still_works() {
     let mut rig = Rig::new(|p| {
         sparse(p.join("big.mov"), 6 << 30);

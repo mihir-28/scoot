@@ -92,6 +92,8 @@ import Foundation
         await measure()
     }
 
+    func contents(of folder: Int?) -> [Item]? { folders[folder ?? Self.top] }
+
     func rename(_ item: Item, to name: String) {
         guard let parent = item.parent, let i = folders[parent]?.firstIndex(where: { $0.id == item.id }) else { return }
         folders[parent]?[i].name = name

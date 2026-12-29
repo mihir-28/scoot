@@ -7,7 +7,7 @@ use mtp_rs::mtp::{
     UploadError, UploadPacing,
 };
 use serde_json::{Value, json};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::CString;
 use std::future::Future;
 use std::ops::ControlFlow;
@@ -392,8 +392,9 @@ impl<'a> Meter<'a> {
     }
 }
 
-fn outcome(paths: Vec<Value>, copied: usize, skipped: usize, failed: Vec<Value>) -> Value {
-    json!({"paths": paths, "copied": copied, "skipped": skipped, "failed": failed})
+/// `there` counts the files left out because they had been copied before.
+fn outcome(paths: Vec<Value>, copied: usize, there: usize, skipped: usize, failed: Vec<Value>) -> Value {
+    json!({"paths": paths, "copied": copied, "there": there, "skipped": skipped, "failed": failed})
 }
 
 // MARK: Phone to Mac
@@ -433,6 +434,7 @@ struct Fetch {
     pick: Option<u64>,
 }
 
+#[expect(clippy::too_many_arguments)]
 pub async fn get(
     hub: &Hub,
     session: &Session,
@@ -440,6 +442,7 @@ pub async fn get(
     storage: u64,
     picks: &[Pick],
     dest: &Path,
+    skip: bool,
     cancel: &Cancel,
 ) -> Res<Value> {
     let storage = session.storage(storage).await?;
@@ -471,7 +474,7 @@ pub async fn get(
             files.push(Fetch { object, name, parent, folder: dest, pick: Some(pick.id) });
             continue;
         }
-        let root = make_folder(&dest, &name)?;
+        let root = if skip { reuse_folder(&dest, &name)? } else { make_folder(&dest, &name)? };
         paths.push(json!(root));
         let mut todo = vec![(object.handle, root)];
         while let Some((folder, at)) = todo.pop() {
@@ -482,7 +485,7 @@ pub async fn get(
             skipped += children(session, &storage, Some(folder), cancel, |o, _| inside.push(o)).await?;
             for object in inside {
                 if object.is_folder() {
-                    let sub = make_folder(&at, &object.filename)?;
+                    let sub = if skip { reuse_folder(&at, &object.filename)? } else { make_folder(&at, &object.filename)? };
                     todo.push((object.handle, sub));
                 } else {
                     let name = object.filename.clone();
@@ -491,6 +494,12 @@ pub async fn get(
             }
         }
     }
+
+    let asked = files.len();
+    if skip {
+        files.retain(|f| !is_there(&f.folder.join(names::for_mac(&f.name)), f.object.size));
+    }
+    let there = asked - files.len();
 
     let total = files.iter().map(|f| f.object.size).sum();
     let meter = Meter::new(hub, id, total, files.len());
@@ -531,7 +540,17 @@ pub async fn get(
         before += file.object.size;
     }
     meter.at(total);
-    Ok(outcome(paths, copied, skipped, failed))
+    Ok(outcome(paths, copied, there, skipped, failed))
+}
+
+/// The same name and size is taken to be the same file. Dates can't tell: phones don't always keep them.
+fn is_there(path: &Path, size: u64) -> bool {
+    path.metadata().is_ok_and(|m| m.is_file() && m.len() == size)
+}
+
+fn reuse_folder(parent: &Path, name: &str) -> Res<PathBuf> {
+    let path = parent.join(names::for_mac(name));
+    if path.is_dir() { Ok(path) } else { make_folder(parent, name) }
 }
 
 fn make_folder(parent: &Path, name: &str) -> Res<PathBuf> {
@@ -634,6 +653,28 @@ struct Push {
     folder: Option<usize>,
 }
 
+struct NewFolder {
+    name: String,
+    /// Index of the folder it goes in, or the drop target itself.
+    inside: Option<usize>,
+    /// Set when the phone has it already.
+    known: Option<ObjectHandle>,
+}
+
+/// What a phone folder holds. Android ignores letter case, so names are compared that way. Names that
+/// are only planned have no object yet.
+type Names = HashMap<String, Option<ObjectInfo>>;
+
+async fn names_in(session: &Session, storage: &Storage, folder: Option<ObjectHandle>, cancel: &Cancel) -> Res<Names> {
+    let mut names = Names::new();
+    children(session, storage, folder, cancel, |o, _| {
+        names.insert(o.filename.to_lowercase(), Some(o));
+    })
+    .await?;
+    Ok(names)
+}
+
+#[expect(clippy::too_many_arguments)]
 pub async fn put(
     hub: &Hub,
     session: &Session,
@@ -641,18 +682,13 @@ pub async fn put(
     storage: u64,
     parent: Option<u64>,
     paths: &[PathBuf],
+    skip: bool,
     cancel: &Cancel,
 ) -> Res<Value> {
     let storage = session.storage(storage).await?;
-    let mut taken = HashSet::new();
-    children(session, &storage, handle(parent), cancel, |o, _| {
-        taken.insert(o.filename.to_lowercase());
-    })
-    .await?;
-
-    let (mut folders, mut files, mut failed) = (Vec::<(String, Option<usize>)>::new(), Vec::new(), Vec::new());
-    // Android ignores letter case, so names are compared that way in every folder.
-    let mut used = vec![taken];
+    let (mut folders, mut files, mut failed) = (Vec::<NewFolder>::new(), Vec::new(), Vec::new());
+    let mut used = vec![names_in(session, &storage, handle(parent), cancel).await?];
+    let mut there = 0;
     let mut todo: Vec<(PathBuf, Option<usize>)> = paths.iter().rev().map(|p| (p.clone(), None)).collect();
     while let Some((path, folder)) = todo.pop() {
         cancel.check()?;
@@ -672,14 +708,23 @@ pub async fn put(
             continue;
         }
         let here = &mut used[folder.map_or(0, |f| f + 1)];
-        let name = names::unused(&names::for_phone(&original), |n| here.contains(&n.to_lowercase()));
-        here.insert(name.to_lowercase());
+        let name = names::for_phone(&original);
+        let old = here.get(&name.to_lowercase()).and_then(Option::as_ref).filter(|_| skip);
+        if meta.is_file() && old.is_some_and(|o| !o.is_folder() && o.size == meta.len()) {
+            there += 1;
+            continue;
+        }
+        let known = old.filter(|o| meta.is_dir() && o.is_folder()).map(|o| o.handle);
+        let name = if known.is_some() { name } else { names::unused(&name, |n| here.contains_key(&n.to_lowercase())) };
+        if known.is_none() {
+            here.insert(name.to_lowercase(), None);
+        }
         if meta.is_file() {
             files.push(Push { path, name, size: meta.len(), folder });
             continue;
         }
-        folders.push((name, folder));
-        used.push(HashSet::new());
+        folders.push(NewFolder { name, inside: folder, known });
+        used.push(if known.is_some() { names_in(session, &storage, known, cancel).await? } else { Names::new() });
         let this = Some(folders.len() - 1);
         match std::fs::read_dir(&path) {
             Ok(entries) => todo.extend(entries.flatten().map(|e| (e.path(), this))),
@@ -689,10 +734,13 @@ pub async fn put(
 
     // A folder is always listed after the one containing it.
     let mut made: Vec<ObjectHandle> = Vec::new();
-    for (name, inside) in &folders {
+    for folder in &folders {
         cancel.check()?;
-        let at = inside.map(|f| made[f]).or(handle(parent));
-        made.push(session.patient(STALL, storage.create_folder(at, name)).await??);
+        let at = folder.inside.map(|f| made[f]).or(handle(parent));
+        made.push(match folder.known {
+            Some(known) => known,
+            None => session.patient(STALL, storage.create_folder(at, &folder.name)).await??,
+        });
     }
 
     let total = files.iter().map(|f| f.size).sum();
@@ -711,7 +759,7 @@ pub async fn put(
         before += file.size;
     }
     meter.at(total);
-    Ok(outcome(vec![], copied, 0, failed))
+    Ok(outcome(vec![], copied, there, 0, failed))
 }
 
 async fn send(

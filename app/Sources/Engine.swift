@@ -39,6 +39,8 @@ nonisolated struct Outcome: Decodable, Sendable {
     var paths: [String]?, copied: Int?, skipped: Int?, failed: [Failure]?, item: Int?, name: String?, video: Bool?
     /// Part of the phone changed too much to be read properly.
     var missed: Bool?
+    /// Files left out because they had been copied before.
+    var there: Int?
 }
 
 nonisolated struct Message: Decodable, Sendable {

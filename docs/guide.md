@@ -65,8 +65,9 @@ Searching covers names, not what's inside files.
 
 - One copy runs at a time and the others wait. Pause one with ⇧⌘P to let the next go first.
 - Pausing doesn't survive quitting. A stopped backup carries on from the files it had finished. Other copies start again.
-- A name that's taken gets a number: `photo 2.jpg`. Scoot doesn't compare files, so copying the same folder twice gives you
-  two folders.
+- **If something is there already**, Scoot asks. **Skip What's There** leaves out files with the same name and size and fills
+  up folders you copied before. **Keep Both** gives the new one a number: `photo 2.jpg`. Neither replaces anything. Dragging to
+  Finder always keeps both.
 - Android doesn't allow `" * / : < > ? \ |` in names. Scoot replaces them with `_` on the way to the phone.
 - Files dropped on the home screen go to the phone's `Download` folder. In **All Files**, they go to the folder you're in.
 - What a phone sends over Wi-Fi arrives in your Downloads folder.

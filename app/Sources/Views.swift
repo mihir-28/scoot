@@ -454,7 +454,7 @@ struct TransferToast: View {
         }
         return switch t.state {
         case .active: t.started ? "Copying \(t.label) \(place)" : "Preparing \(t.label)"
-        case .finished: "Copied \(t.label) \(place)"
+        case .finished: t.outcome.copied == 0 && (t.outcome.there ?? 0) > 0 ? "\(t.label) \(t.label.hasPrefix("“") ? "is" : "are") already there" : "Copied \(t.label) \(place)"
         case .failed: "Couldn’t copy \(t.label)"
         }
     }
@@ -464,7 +464,9 @@ struct TransferToast: View {
         case .failed(let why): return t.isBackup ? why + " What’s already saved is kept." : why
         case .finished:
             let missed = (t.outcome.failed ?? []).count + (t.outcome.skipped ?? 0)
-            return missed == 0 ? nil : missed == 1 ? "1 item wasn’t copied" : "\(missed) items weren’t copied"
+            if missed > 0 { return missed == 1 ? "1 item wasn’t copied" : "\(missed) items weren’t copied" }
+            guard let there = t.outcome.there, there > 0, t.outcome.copied != 0 else { return nil }
+            return there == 1 ? "1 file was already there" : "\(there.formatted()) files were already there"
         case .active:
             guard t.started else { return t.paused ? "Paused" : nil }
             let style = ByteCountFormatStyle(style: .file, spellsOutZero: false)
