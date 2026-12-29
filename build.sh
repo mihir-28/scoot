@@ -22,6 +22,7 @@ wait $engine
 cp $target/release/mtp-engine "$app/MacOS/"
 cp app/Info.plist "$app/"
 [[ "$1" == --pretend ]] && plutil -replace CFBundleIdentifier -string local.scoot.pretend "$app/Info.plist"
+./licenses.sh "$app/Resources/Licenses.txt"
 [[ -f app/AppIcon.icns ]] && cp app/AppIcon.icns "$app/Resources/"
 codesign --force --sign - "$app/MacOS/mtp-engine"
 codesign --force --sign - "build.noindex/$name.app"
