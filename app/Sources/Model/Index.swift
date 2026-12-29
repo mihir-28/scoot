@@ -112,9 +112,9 @@ import Foundation
         return chain
     }
 
-    func search(_ text: String, under folder: Int?, hidden: Bool, order: [KeyPathComparator<Item>]) async {
+    func search(_ text: String, filter: Filter, under folder: Int?, hidden: Bool, order: [KeyPathComparator<Item>]) async {
         let folders = folders, sizes = sizes
-        let work = Task.detached { Self.find(text, in: folders, under: folder ?? Self.top, hidden: hidden, sizes: sizes).sorted(using: order) }
+        let work = Task.detached { Self.find(text, filter: filter, in: folders, under: folder ?? Self.top, hidden: hidden, sizes: sizes).sorted(using: order) }
         let found = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
         if !Task.isCancelled, found != results { results = found }
     }
@@ -122,9 +122,11 @@ import Foundation
     func clear() { if !results.isEmpty { results = [] } }
 
     /// Every word has to be in the name, or in the folders leading to it, and at least one in the name.
-    nonisolated static func find(_ text: String, in folders: [Int: [Item]], under top: Int, hidden: Bool, sizes: [Int: Int] = [:]) -> [Item] {
+    /// Without any words, it's everything the filter lets through.
+    nonisolated static func find(_ text: String, filter: Filter = Filter(), in folders: [Int: [Item]], under top: Int, hidden: Bool, sizes: [Int: Int] = [:]) -> [Item] {
         let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
-        guard !words.isEmpty else { return [] }
+        guard !words.isEmpty || filter.isActive else { return [] }
+        let now = Date()
         var found: [Item] = [], todo = [(top, [Bool](repeating: false, count: words.count))], seen: Set<Int> = []
         while let (folder, above) = todo.popLast(), !Task.isCancelled {
             guard seen.insert(folder).inserted else { continue }
@@ -135,7 +137,7 @@ import Foundation
                     todo.append((item.id, all))
                     item.size = sizes[item.id] ?? 0
                 }
-                if here.contains(true), all.allSatisfy(\.self) { found.append(item) }
+                if words.isEmpty || here.contains(true), all.allSatisfy(\.self), !filter.isActive || filter.matches(item, now: now) { found.append(item) }
             }
         }
         return found

@@ -54,7 +54,7 @@ struct Window: View {
                 .ignoresSafeArea(.container, edges: .bottom)
                 .searchable(text: $browser.search, isPresented: $browser.isSearching, placement: .toolbar, prompt: "Search the Phone")
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    if browser.showsResults, let folder = browser.path.last { scopes(folder.name) }
+                    if browser.isSearching || browser.showsResults { searchBar }
                 }
                 .overlay { overlay }
         } else {
@@ -66,18 +66,36 @@ struct Window: View {
         }
     }
 
-    /// The system's own bar for this leaves a gap when there's nothing to choose.
-    private func scopes(_ folder: String) -> some View {
-        Picker("Search in", selection: $browser.scope) {
-            Text("Whole Phone").tag(Browser.Scope.phone)
-            Text("“\(folder)”").tag(Browser.Scope.folder)
+    /// Where to look, and for what. The system's own bar for this leaves a gap when there's nothing to choose.
+    private var searchBar: some View {
+        HStack(spacing: 10) {
+            if let folder = browser.path.last {
+                Picker("Search in", selection: $browser.scope) {
+                    Text("Whole Phone").tag(Browser.Scope.phone)
+                    Text("“\(folder.name)”").tag(Browser.Scope.folder)
+                }
+                .pickerStyle(.segmented)
+            }
+            choice("Kind", $browser.filter.kind, Filter.Kind.allCases, \.rawValue)
+            choice("Size", $browser.filter.size, Filter.Size.allCases, \.title)
+            choice("Date", $browser.filter.age, Filter.Age.allCases, \.rawValue)
+            if browser.filter.isActive { Button("Clear") { browser.filter = Filter() }.help("Show files of any kind, size and date") }
         }
-        .pickerStyle(.segmented)
         .labelsHidden()
         .fixedSize()
+        .disabled(!browser.index.usable)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
+    }
+
+    private func choice<Value: Hashable>(_ name: String, _ selection: Binding<Value?>, _ all: [Value], _ title: KeyPath<Value, String>) -> some View {
+        Picker(name, selection: selection) {
+            Text("Any \(name)").tag(Value?.none)
+            Divider()
+            ForEach(all, id: \.self) { Text($0[keyPath: title]).tag(Value?.some($0)) }
+        }
+        .pickerStyle(.menu)
     }
 
     @ViewBuilder private var noMedia: some View {
@@ -102,6 +120,8 @@ struct Window: View {
                 ProgressView().controlSize(.small)
             } else if !browser.search.isEmpty {
                 ContentUnavailableView.search(text: browser.search).allowsHitTesting(false)
+            } else if browser.showsResults {
+                ContentUnavailableView.search.allowsHitTesting(false)
             } else {
                 ContentUnavailableView("Empty Folder", systemImage: "folder", description: Text("Drop files here to copy them to the phone."))
                     .allowsHitTesting(false)

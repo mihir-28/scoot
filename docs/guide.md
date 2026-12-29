@@ -64,6 +64,9 @@ title to sort by name, date or size. Drag files out to Finder, or drop files and
 Press ⌘F to search the whole phone, or choose the folder you're in just under the toolbar. Every word has to match the name
 or a folder it's in, and at least one has to match the name. Right-click a result and choose **Show in Its Folder** to go to it.
 
+Below the toolbar you can also choose a kind of file, a size and a date. They work without typing anything: press ⌘F and
+choose **Over 1 GB** to list the biggest files on the phone. **Clear** takes the choices away again.
+
 Searching covers names, not what's inside files.
 
 ## Copying

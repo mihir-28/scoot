@@ -29,7 +29,7 @@ struct FileTable: NSViewRepresentable {
             if id == "size" { column.headerCell.alignment = .right }
             table.addTableColumn(column)
         }
-        table.sortDescriptors = [NSSortDescriptor(key: "name", ascending: true)]
+        table.sortDescriptors = [browser.sorting]
         let coordinator = context.coordinator
         table.dataSource = coordinator
         table.delegate = coordinator
@@ -52,6 +52,12 @@ struct FileTable: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         let table = scroll.documentView as? Table
         table?.tableColumn(withIdentifier: .init("where"))?.isHidden = !browser.showsResults
+        if browser.biggestFirst {
+            DispatchQueue.main.async { [browser] in
+                browser.biggestFirst = false
+                table?.sortDescriptors = [NSSortDescriptor(key: "size", ascending: false)]
+            }
+        }
         context.coordinator.sizes = browser.index.sizes
         context.coordinator.show(browser.visible, selecting: browser.selection, renaming: browser.renaming)
     }
@@ -210,6 +216,7 @@ struct FileTable: NSViewRepresentable {
 
         func tableView(_ table: NSTableView, sortDescriptorsDidChange old: [NSSortDescriptor]) {
             guard let sort = table.sortDescriptors.first else { return }
+            browser.sorting = sort
             let order: SortOrder = sort.ascending ? .forward : .reverse
             switch sort.key {
             case "date": browser.sort(by: KeyPathComparator(\.modified, order: order))

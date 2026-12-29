@@ -88,6 +88,7 @@ out to Finder or drop them in, make folders, rename, and press Space to look at 
 
 Press ⌘F anywhere and type. Scoot searches the whole phone as you type, or only the folder you're in, and shows where each
 thing is. Capitals and accents don't matter, and words can match the folder too: `goa mp4` finds the videos in *Goa 2024*.
+Narrow it down by kind, size or date, or use those alone to find the biggest files.
 
 <img src="docs/images/search.png" width="820" alt="Results for the word beach from all over the phone, with a column that says which folder each one is in">
 

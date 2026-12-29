@@ -45,6 +45,19 @@ import SwiftUI
     /// Where to look: the whole phone, or only inside the folder that's open.
     enum Scope { case phone, folder }
     var scope = Scope.phone { didSet { if scope != oldValue { find() } } }
+    /// Which files to look for. It works without any text too, to find the biggest files for example.
+    var filter = Filter() {
+        didSet {
+            guard filter != oldValue else { return }
+            // Someone asking for big files wants the biggest first, unless they chose an order.
+            if filter.size != nil, oldValue.size == nil, sorting.key == "name" { biggestFirst = true }
+            find()
+        }
+    }
+    /// Tells the list to sort by size, so its column titles agree.
+    var biggestFirst = false
+    /// How the list is sorted, for when it's drawn anew.
+    @ObservationIgnored var sorting = NSSortDescriptor(key: "name", ascending: true)
     /// The search field is ready to type in.
     var isSearching = false
     var alert: String?
@@ -90,7 +103,7 @@ import SwiftUI
     var canWrite: Bool { place != nil && storage?.writable == true }
     var canEditFolder: Bool { screen == .files && canWrite && !showsResults }
     /// The list shows what was found on the phone, not what's in the folder.
-    var showsResults: Bool { screen == .files && !search.isEmpty && index.usable }
+    var showsResults: Bool { screen == .files && (!search.isEmpty || filter.isActive) && index.usable }
     /// What the current screen lists.
     var shown: [Item] {
         switch screen {
@@ -149,6 +162,7 @@ import SwiftUI
         unsure = false
         unreadableMedia = 0
         search = ""
+        filter = Filter()
         indexTask?.cancel()
         index.forget()
         backup.forget()
@@ -168,6 +182,7 @@ import SwiftUI
     func show(_ new: Screen) {
         screen = new
         album = nil
+        filter = Filter()
         selection = []
         forward = []
         if new == .files, !path.isEmpty { path = []; load() }
@@ -189,8 +204,8 @@ import SwiftUI
     private static let mediaFolders = [
         "DCIM", "Pictures", "Movies", "Download", "Android/media/com.whatsapp/WhatsApp/Media", "WhatsApp/Media",
     ]
-    private static let photoTypes: Set = ["jpg", "jpeg", "png", "heic", "heif", "webp", "gif", "dng", "avif", "bmp"]
-    private static let videoTypes: Set = ["mp4", "mov", "mkv", "webm", "3gp", "m4v", "avi"]
+    nonisolated static let photoTypes: Set = ["jpg", "jpeg", "png", "heic", "heif", "webp", "gif", "dng", "avif", "bmp"]
+    nonisolated static let videoTypes: Set = ["mp4", "mov", "mkv", "webm", "3gp", "m4v", "avi"]
 
     /// Whether this is where photos and videos live, by the engine's own rules. If so, the path is
     /// spelled the usual way, because the backup knows files by their path.
@@ -311,7 +326,7 @@ import SwiftUI
             // Wait for a pause in the typing.
             try? await Task.sleep(for: .milliseconds(60))
             guard !Task.isCancelled else { return }
-            await index.search(search, under: scope == .folder ? path.last?.id : nil, hidden: showHidden, order: order)
+            await index.search(search, filter: filter, under: scope == .folder ? path.last?.id : nil, hidden: showHidden, order: order)
             guard !Task.isCancelled else { return }
             selection.formIntersection(index.results.map(\.id))
         }
@@ -367,6 +382,7 @@ import SwiftUI
         loadTask?.cancel()
         guard let place else { return }
         search = ""
+        filter = Filter()
         selection = []
         problem = nil
         unreadable = 0

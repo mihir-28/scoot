@@ -100,6 +100,14 @@ func findsThings() async throws {
     check(names("BEACH") == ["beach.mp4"] && names("beach", hidden: true).count == 2, "search ignores case, and hidden folders unless they're shown")
     check(names("plage e") == ["Plage é.jpg"] && names("goa mp4") == ["beach.mp4"], "it ignores accents, and words can match the folder")
     check(names("notes", 1).isEmpty && names("map", 1) == ["map.pdf"] && names("  ").isEmpty, "and it can stay inside one folder")
+    let now = Date().timeIntervalSince1970, day = 86_400.0
+    func aged(_ id: Int, _ name: String, _ size: Int, _ days: Double?) -> Item { Item(id: id, name: name, folder: false, size: size, modified: days.map { now - $0 * day }, path: "", parent: Index.top) }
+    let mixed = [Index.top: [aged(1, "Film.MP4", 2_000_000_000, 400), aged(2, "song.mp3", 20_000_000, 3), aged(3, "photo.heic", 5_000_000, 20), aged(4, "plan.pdf", 200_000_000, 100), aged(5, "undated.jpg", 0, nil), item(6, "Films")], 6: []]
+    func passing(_ filter: Filter, _ text: String = "") -> [Int] { Index.find(text, filter: filter, in: mixed, under: Index.top, hidden: false).map(\.id).sorted() }
+    check(Filter.Kind.allCases.map { passing(Filter(kind: $0)) } == [[3, 5], [1], [2], [4]], "files are told apart by kind")
+    check(Filter.Size.allCases.map { passing(Filter(size: $0)) } == [[1, 2, 4], [1, 4], [1]], "and by size")
+    check(Filter.Age.allCases.map { passing(Filter(age: $0)) } == [[2], [2, 3], [2, 3, 4], [1]], "and by date, except those without one")
+    check(passing(Filter(), "film") == [1, 6] && passing(Filter(size: .tens), "film") == [1] && passing(Filter(kind: .audio, age: .older)).isEmpty, "filters and words work together, and leave out folders")
     var many: [Int: [Item]] = [:]
     for f in 0..<100 {
         let folder = f == 0 ? Index.top : f
@@ -108,6 +116,8 @@ func findsThings() async throws {
     }
     let start = Date(), hits = Index.find("img_42 7.jpg", in: many, under: Index.top, hidden: false).count
     check(hits == 60 && Date().timeIntervalSince(start) < 1, "60,000 files are searched in \(Int(Date().timeIntervalSince(start) * 1000)) ms")
+    let again = Date(), all = Index.find("", filter: Filter(kind: .photos, age: .older), in: many, under: Index.top, hidden: false).count
+    check(all == 60_000 && Date().timeIntervalSince(again) < 1, "and filtered in \(Int(Date().timeIntervalSince(again) * 1000)) ms")
 }
 
 /// An update is only installed when everything about it is right.
@@ -377,6 +387,16 @@ func run() async throws {
     await until("and open") { browser.path.map(\.name) == ["DCIM", "Best"] && browser.items.count == 2 }
     browser.rename(browser.items.first { $0.name == "beta.jpg" }!, to: "b.jpg")
     await until("a name can be put back") { files.fileExists(atPath: phone.appending(path: "DCIM/Best/b.jpg").path) }
+
+    // Find the biggest files without typing anything.
+    browser.filter.size = .gigabytes
+    await until("a filter alone finds big files") { browser.showsResults && browser.shown.map(\.name) == ["big.mov"] }
+    check(browser.biggestFirst && !browser.canEditFolder, "biggest first")
+    browser.filter = Filter()
+    check(!browser.showsResults && browser.shown.count == 2, "clearing it shows the folder again")
+    browser.filter.kind = .photos
+    browser.back()
+    check(!browser.filter.isActive, "and so does going back")
 
     // Pick photos by their circles, with no keys held.
     browser.show(.photos)
