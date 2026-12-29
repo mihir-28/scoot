@@ -1,4 +1,4 @@
-// Exercises the app's real code against a pretend phone, without showing a window. Run with ./test.sh
+// Exercises the app's real code against a pretend phone, without showing a window. Run with scripts/test.sh
 import AppKit
 import CoreImage
 import CryptoKit

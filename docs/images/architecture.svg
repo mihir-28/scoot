@@ -44,7 +44,7 @@
 <text x="72" y="563" class="title" text-anchor="start">File operations</text>
 <text x="72" y="587" class="txt" text-anchor="start">Lists, finds photos, previews, copies. Works in half-</text>
 <text x="72" y="608" class="txt" text-anchor="start">second bursts, so opening a folder can cut in.</text>
-<text x="72" y="628" class="file" text-anchor="start">files.rs</text>
+<text x="72" y="628" class="file" text-anchor="start">files/</text>
 <rect x="52" y="656" width="430" height="106" rx="14" class="box"/><rect x="52" y="670" width="5" height="78" rx="2.5" class="kusb"/>
 <text x="72" y="685" class="title" text-anchor="start">Names and dates</text>
 <text x="72" y="709" class="txt" text-anchor="start">Keeps names safe and inside their folder, and</text>
