@@ -6,7 +6,7 @@ license = "MIT"
 
 [features]
 # Adds a pretend phone backed by a local folder, for tests and UI work.
-virtual-device = ["mtp-rs/virtual-device"]
+virtual-device = ["mtp-rs/virtual-device", "tokio/signal"]
 
 [dependencies]
 mtp-rs = "0.43.1"

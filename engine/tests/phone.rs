@@ -108,6 +108,12 @@ impl Rig {
         items.iter().find(|i| i["name"] == name).unwrap_or_else(|| panic!("no {name}"))["id"].as_u64().unwrap()
     }
 
+    /// Pull the cable, or put it back.
+    fn cable(&self, plugged: bool) {
+        let signal = if plugged { "-USR2" } else { "-USR1" };
+        assert!(Command::new("kill").args([signal, &self.child.id().to_string()]).status().unwrap().success());
+    }
+
     fn wait_for_progress(&self, id: u64) {
         while { let e = self.event(); !(e["id"] == id && e["type"] == "progress" && e["bytes"].as_u64() > Some(0)) } {}
     }
@@ -665,4 +671,150 @@ fn reading_the_phone_waits_for_a_copy() {
     }
     writeln!(rig.stdin, "{}", json!({"cancel": copy})).unwrap();
     wait_for(&rig, walk, "done");
+}
+
+#[test]
+fn a_copy_to_the_mac_goes_on_after_the_cable_was_pulled() {
+    let mut rig = Rig::new(|p| {
+        fs::create_dir_all(p.join("Trip/Day 1")).unwrap();
+        landmarks(&p.join("Trip/Day 1/big.mov"), 2 << 30);
+        fs::write(p.join("Trip/after.txt"), b"after").unwrap();
+        fs::write(p.join("last.txt"), b"last").unwrap();
+    });
+    let mac = rig.mac.path().to_path_buf();
+    let items = json!([{"id": rig.find("Trip")}, {"id": rig.find("last.txt")}]);
+    let copy = rig.ask(json!({"cmd": "get", "items": items, "dest": mac}));
+    let behind = rig.ask(json!({"cmd": "get", "items": [items[1]], "dest": mac}));
+    while { let e = rig.event(); !(e["id"] == copy && e["type"] == "progress" && e["bytes"].as_u64() > Some(100 << 20)) } {}
+    rig.cable(false);
+    let before = wait_for(&rig, copy, "waiting");
+    let reached = before.iter().filter(|e| e["id"] == copy).filter_map(|e| e["bytes"].as_u64()).max().unwrap_or(0);
+    rig.cable(true);
+    wait_for(&rig, copy, "back");
+    let (answer, events) = rig.answer(copy);
+    assert_eq!((&answer["result"]["copied"], &answer["result"]["failed"]), (&json!(3), &json!([])), "{answer}");
+    let first = events.iter().filter(|e| e["id"] == copy).find_map(|e| e["bytes"].as_u64()).unwrap();
+    assert!(first >= reached, "it started over: {first} after {reached}");
+    assert!(same(&mac.join("Trip/Day 1/big.mov"), &rig.phone.path().join("Trip/Day 1/big.mov")));
+    assert_eq!(fs::read(mac.join("last.txt")).unwrap(), b"last");
+    // What it asked for was numbered by a phone that has numbered everything again since.
+    assert_eq!(rig.answer(behind).0["type"], "error");
+    assert_eq!(tree(&mac), ["Trip", "Trip/Day 1", "Trip/Day 1/big.mov", "Trip/after.txt", "last.txt"]);
+}
+
+#[test]
+fn a_move_goes_on_after_the_cable_was_pulled() {
+    let mut rig = Rig::new(|p| {
+        fs::create_dir(p.join("Trip")).unwrap();
+        landmarks(&p.join("Trip/big.mov"), 1 << 30);
+        fs::write(p.join("other.txt"), b"other").unwrap();
+    });
+    let keep = rig.mac.path().join("keep.mov");
+    landmarks(&keep, 1 << 30);
+    let mac = rig.mac.path().join("to");
+    let trip = rig.find("Trip");
+    let copy = rig.ask(json!({"cmd": "get", "items": [{"id": trip}], "dest": mac, "remove": true}));
+    rig.wait_for_progress(copy);
+    rig.cable(false);
+    wait_for(&rig, copy, "waiting");
+    rig.cable(true);
+    let (answer, _) = rig.answer(copy);
+    assert_eq!((&answer["result"]["copied"], &answer["result"]["failed"]), (&json!(1), &json!([])), "{answer}");
+    assert!(same(&mac.join("Trip/big.mov"), &keep));
+    assert_eq!(tree(rig.phone.path()), ["other.txt"]);
+}
+
+#[test]
+fn a_copy_to_the_phone_goes_on_after_the_cable_was_pulled() {
+    let mut rig = Rig::new(|p| fs::create_dir(p.join("Movies")).unwrap());
+    let from = rig.mac.path().join("New");
+    fs::create_dir(&from).unwrap();
+    landmarks(&from.join("film.mp4"), 2 << 30);
+    fs::write(from.join("note.txt"), b"note").unwrap();
+    let parent = rig.find("Movies");
+    let copy = rig.ask(json!({"cmd": "put", "paths": [from], "parent": parent}));
+    while { let e = rig.event(); !(e["id"] == copy && e["type"] == "progress" && e["file"] == "film.mp4" && e["bytes"].as_u64() > Some(100 << 20)) } {}
+    rig.cable(false);
+    wait_for(&rig, copy, "waiting");
+    rig.cable(true);
+    let (answer, _) = rig.answer(copy);
+    assert_eq!((&answer["result"]["copied"], &answer["result"]["failed"]), (&json!(2), &json!([])), "{answer}");
+    assert_eq!(tree(rig.phone.path()), ["Movies", "Movies/New", "Movies/New/film.mp4", "Movies/New/note.txt"], "with nothing half-finished");
+    assert!(same(&from.join("film.mp4"), &rig.phone.path().join("Movies/New/film.mp4")));
+}
+
+#[test]
+fn a_file_someone_else_put_there_meanwhile_is_left_alone() {
+    let mut rig = Rig::new(|_| {});
+    let (from, phone) = (rig.mac.path().join("film.mp4"), rig.phone.path().to_path_buf());
+    landmarks(&from, 2 << 30);
+    let copy = rig.ask(json!({"cmd": "put", "paths": [from]}));
+    rig.wait_for_progress(copy);
+    rig.cable(false);
+    wait_for(&rig, copy, "waiting");
+    fs::write(phone.join("film.mp4"), b"not Scoot's").unwrap();
+    rig.cable(true);
+    let (answer, _) = rig.answer(copy);
+    assert_eq!(answer["result"]["copied"], 1, "{answer}");
+    assert_eq!(fs::read(phone.join("film.mp4")).unwrap(), b"not Scoot's");
+    assert!(same(&from, &phone.join("film 2.mp4")));
+}
+
+#[test]
+fn a_copy_waiting_for_the_phone_can_be_paused_cancelled_or_quit() {
+    let mut rig = Rig::new(|p| landmarks(&p.join("big.mov"), 1 << 30));
+    let mac = rig.mac.path().to_path_buf();
+    let start = |rig: &mut Rig| {
+        let copy = json!({"cmd": "get", "items": [{"id": rig.find("big.mov")}], "dest": mac});
+        let copy = rig.ask(copy);
+        rig.wait_for_progress(copy);
+        copy
+    };
+    let reconnect = |rig: &mut Rig| {
+        rig.cable(true);
+        loop {
+            let e = rig.event();
+            if let Some(d) = e["devices"].as_array().and_then(|d| d.iter().find(|d| d["state"] == "ready")) {
+                rig.device = d["id"].as_str().unwrap().into();
+                break;
+            }
+        }
+    };
+    let copy = start(&mut rig);
+    rig.cable(false);
+    wait_for(&rig, copy, "waiting");
+    writeln!(rig.stdin, "{}", json!({"cancel": copy})).unwrap();
+    assert_eq!(rig.answer(copy).0["cancelled"], true);
+    assert_eq!(tree(&mac), Vec::<String>::new());
+    reconnect(&mut rig);
+
+    // Paused first, then unplugged: still paused once the phone is back.
+    let copy = start(&mut rig);
+    writeln!(rig.stdin, "{}", json!({"pause": copy})).unwrap();
+    wait_for(&rig, copy, "paused");
+    rig.cable(false);
+    wait_for(&rig, copy, "waiting");
+    rig.cable(true);
+    wait_for(&rig, copy, "paused");
+    writeln!(rig.stdin, "{}", json!({"resume": copy})).unwrap();
+    assert_eq!(rig.answer(copy).0["result"]["copied"], 1);
+    assert!(same(&mac.join("big.mov"), &rig.phone.path().join("big.mov")));
+    fs::remove_file(mac.join("big.mov")).unwrap();
+    let devices = rig.ask(json!({"cmd": "list", "parent": null}));
+    if rig.answer(devices).0["type"] == "error" {
+        rig.cable(false);
+        std::thread::sleep(Duration::from_secs(2));
+        rig.events.try_iter().for_each(drop);
+        reconnect(&mut rig);
+    }
+
+    // Closing the engine's input is how the app quits.
+    let copy = start(&mut rig);
+    rig.cable(false);
+    wait_for(&rig, copy, "waiting");
+    let mut other = Command::new("true").stdin(Stdio::piped()).spawn().unwrap();
+    rig.stdin = other.stdin.take().unwrap();
+    other.wait().unwrap();
+    assert!(rig.child.wait().unwrap().success());
+    assert_eq!(tree(&mac), Vec::<String>::new());
 }

@@ -223,6 +223,7 @@ No. Windows already opens Android phones in File Explorer, and Google makes Quic
   you connect. It waits while you copy.
 - A folder shows no size if the phone wouldn't let Scoot read all of it.
 - Copies over Wi-Fi can be cancelled but not paused.
+- After the cable was pulled, only the copy that was running goes on. Those in line behind it have to be started again.
 - If Scoot is force-quit in the middle of a copy, the phone can stop answering. Scoot notices and recovers it, which takes
   about 30 seconds.
 - Quick Share support isn't official. It follows public notes on how Quick Share works, so a change at Google could break it.
@@ -330,6 +331,7 @@ over **TCP** on your network.
 |---|---|
 | macOS's `ptpcamerad` grabs the phone first | Stops it and claims the phone. macOS starts it again when a camera needs it |
 | The phone goes quiet for 45 seconds | Ends the session and opens a new one, resetting the connection only after gentler tries |
+| The cable comes out during a copy | Waits up to 10 minutes for the same phone, in any port, finds everything again by name and goes on. It only continues or clears up a file it can tell is its own |
 | You pause a copy | It stops between two bursts and lets go of the phone, so other copies and browsing carry on |
 | An update is damaged, altered or not Scoot | Nothing is changed. The new app has to match the checksum GitHub published, then replaces the old one in one step |
 | The engine crashes | The app reports it, clears up partial files and starts it again a second later |

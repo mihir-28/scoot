@@ -516,13 +516,28 @@ func run() async throws {
     try await overWiFi(browser)
     try await toAPhone(browser)
 
+    // Pull the cable, and put it back.
+    func signal(_ name: String) throws {
+        let kill = Process()
+        kill.executableURL = URL(filePath: "/usr/bin/pkill")
+        kill.arguments = [name, "-P", "\(ProcessInfo.processInfo.processIdentifier)", "mtp-engine"]
+        try kill.run()
+    }
+    let patient = browser.copyToMac([item("big.mov")], to: mac)!
+    await until("a last big copy moves") { patient.bytes > 0 }
+    try signal("-USR1")
+    await until("without the phone, it waits") { patient.away && patient.state == .active && patient.secondsLeft == nil }
+    await until("and the window says so") { browser.place == nil }
+    try signal("-USR2")
+    await until("it goes on once the phone is back") { !patient.away && patient.state == .active && browser.place != nil }
+    patient.cancel()
+    await until("and can be cancelled then") { browser.active.isEmpty }
+    await until("the list is back too") { browser.items.contains { $0.name == "big.mov" } }
+
     // Lose the helper, as when a phone crashes it.
     let copy = browser.copyToMac([item("big.mov")], to: mac)!
     await until("copies again") { copy.bytes > 0 }
-    let kill = Process()
-    kill.executableURL = URL(filePath: "/usr/bin/pkill")
-    kill.arguments = ["-9", "-P", "\(ProcessInfo.processInfo.processIdentifier)", "mtp-engine"]
-    try kill.run()
+    try signal("-9")
     await until("a crash is reported") { if case .failed = copy.state { true } else { false } }
     check(try files.contentsOfDirectory(atPath: mac.path).allSatisfy { !$0.hasPrefix(".mtp") }, "and leaves nothing behind")
     await until("and the phone comes back by itself") { browser.items.contains { $0.name == "one.txt" } }

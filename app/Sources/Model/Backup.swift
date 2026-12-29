@@ -115,7 +115,7 @@ extension Browser {
     var backingUp: Bool { active.contains { $0.isBackup } }
 
     func recount() {
-        guard let device, !unsure else { return backup.forget() }
+        guard let device, !unsure, !gathering else { return backup.forget() }
         backup.count(photos + videos + others, phone: device.name)
     }
 

@@ -11,7 +11,7 @@ pub use list::{gather, list, walk};
 pub use put::put;
 pub use thumb::thumb;
 
-use crate::hub::{Cancel, Fault, Hub, Res, STALL, Session};
+use crate::hub::{Cancel, Fault, Hub, Link, Res, STALL, Session};
 use crate::{clock, names};
 use bytes::Bytes;
 use mtp_rs::mtp::{
@@ -26,7 +26,7 @@ use std::ops::ControlFlow;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
@@ -107,6 +107,14 @@ async fn find_folder(session: &Session, storage: &Storage, path: &str, cancel: &
     Ok(at)
 }
 
+/// Like `find_folder`, but nothing is the path of the top, which has no handle.
+async fn folder_at(session: &Session, storage: &Storage, path: &str, cancel: &Cancel) -> Res<Option<Option<ObjectHandle>>> {
+    if path.is_empty() {
+        return Ok(Some(None));
+    }
+    Ok(find_folder(session, storage, path, cancel).await?.map(Some))
+}
+
 /// The path of a folder, such as DCIM/Camera, or nothing for the top. `None` if the phone won't say.
 async fn path_of(
     session: &Session,
@@ -161,6 +169,9 @@ impl<'a> Meter<'a> {
             s.0
         };
         self.at(bytes);
+    }
+    fn bytes(&self) -> u64 {
+        self.state.lock().unwrap().0
     }
     fn at(&self, bytes: u64) {
         let mut s = self.state.lock().unwrap();

@@ -32,8 +32,8 @@ async fn names_in(session: &Session, storage: &Storage, folder: Option<ObjectHan
 
 #[expect(clippy::too_many_arguments)]
 pub async fn put(
-    hub: &Hub,
-    session: &Session,
+    hub: &Arc<Hub>,
+    link: &mut Link,
     id: u64,
     storage: u64,
     parent: Option<u64>,
@@ -41,9 +41,10 @@ pub async fn put(
     skip: bool,
     cancel: &Cancel,
 ) -> Res<Value> {
-    let storage = session.storage(storage).await?;
+    let session = link.session()?;
+    let (storage_id, storage) = (storage, session.storage(storage).await?);
     let (mut folders, mut files, mut failed) = (Vec::<NewFolder>::new(), Vec::new(), Vec::new());
-    let mut used = vec![names_in(session, &storage, handle(parent), cancel).await?];
+    let mut used = vec![names_in(&session, &storage, handle(parent), cancel).await?];
     let mut there = 0;
     let mut todo: Vec<(PathBuf, Option<usize>)> = paths.iter().rev().map(|p| (p.clone(), None)).collect();
     while let Some((path, folder)) = todo.pop() {
@@ -80,7 +81,7 @@ pub async fn put(
             continue;
         }
         folders.push(NewFolder { name, inside: folder, known });
-        used.push(if known.is_some() { names_in(session, &storage, known, cancel).await? } else { Names::new() });
+        used.push(if known.is_some() { names_in(&session, &storage, known, cancel).await? } else { Names::new() });
         let this = Some(folders.len() - 1);
         match std::fs::read_dir(&path) {
             Ok(entries) => todo.extend(entries.flatten().map(|e| (e.path(), this))),
@@ -88,8 +89,13 @@ pub async fn put(
         }
     }
 
+    // Where everything goes, to find it again if the phone goes away meanwhile.
+    let base = match handle(parent) {
+        Some(parent) => path_of(&session, &storage, parent, &mut HashMap::new()).await?,
+        None => Some(String::new()),
+    };
     // A folder is always listed after the one containing it.
-    let mut made: Vec<ObjectHandle> = Vec::new();
+    let (mut made, mut paths): (Vec<ObjectHandle>, Vec<Option<String>>) = Default::default();
     for folder in &folders {
         cancel.check()?;
         let at = folder.inside.map(|f| made[f]).or(handle(parent));
@@ -97,17 +103,37 @@ pub async fn put(
             Some(known) => known,
             None => session.patient(STALL, storage.create_folder(at, &folder.name)).await??,
         });
+        let above = folder.inside.map_or(&base, |f| &paths[f]);
+        let path = above.as_ref().map(|p| if p.is_empty() { folder.name.clone() } else { format!("{p}/{}", folder.name) });
+        paths.push(path);
     }
 
     let total = files.iter().map(|f| f.size).sum();
     let meter = Meter::new(hub, id, total, files.len());
     let (mut before, mut copied) = (0, 0);
+    // The folders' handles, by index. They hold for one connection.
+    let mut places: HashMap<Option<usize>, Option<ObjectHandle>> =
+        made.iter().enumerate().map(|(i, folder)| (Some(i), Some(*folder))).chain([(None, handle(parent))]).collect();
+    drop((session, storage));
     for (i, file) in files.iter().enumerate() {
         cancel.check()?;
-        cancel.hold(hub, session, id).await?;
         meter.file(i + 1, &file.name);
-        let at = file.folder.map(|f| made[f]).or(handle(parent));
-        match send(session, &storage, at, file, before, &meter, cancel).await {
+        let path = file.folder.map_or(&base, |f| &paths[f]).as_deref();
+        let (mut name, mut again) = (file.name.clone(), false);
+        let result = loop {
+            let session = link.session()?;
+            let result = push(&session, storage_id, file, &mut name, path, again, &mut places, before, &meter, cancel).await;
+            drop(session);
+            let Err(e) = result else { break Ok(()) };
+            match link.recover(hub, id, e, meter.bytes(), cancel).await {
+                Ok(()) => {
+                    places.clear();
+                    again = true;
+                }
+                Err(e) => break Err(e),
+            }
+        };
+        match result {
             Ok(()) => copied += 1,
             Err(e) if e.ends_batch() => return Err(e),
             Err(e) => failed.push(json!({"name": file.name, "why": e.text()})),
@@ -118,18 +144,86 @@ pub async fn put(
     Ok(outcome(vec![], copied, there, 0, failed))
 }
 
+/// Send one file. `again` means the phone went away during an earlier try, which may have left something.
+#[expect(clippy::too_many_arguments)]
+async fn push(
+    session: &Session,
+    storage: u64,
+    file: &Push,
+    name: &mut String,
+    path: Option<&str>,
+    again: bool,
+    places: &mut HashMap<Option<usize>, Option<ObjectHandle>>,
+    before: u64,
+    meter: &Meter<'_>,
+    cancel: &Cancel,
+) -> Res<()> {
+    cancel.hold(meter.hub, session, meter.id).await?;
+    let storage = session.storage(storage).await?;
+    let at = match places.get(&file.folder) {
+        Some(at) => *at,
+        None => {
+            let found = match path {
+                Some(path) => folder_at(session, &storage, path, cancel).await?,
+                None => None,
+            };
+            let at = found.ok_or_else(|| Fault::Said("Its folder couldn’t be found again on the phone.".into()))?;
+            places.insert(file.folder, at);
+            at
+        }
+    };
+    if again {
+        let there = names_in(session, &storage, at, cancel).await?;
+        if let Some(Some(left)) = there.get(&name.to_lowercase()) {
+            if !is_part_of(session, &storage, left, file).await? {
+                // Not something Scoot can be sure it left behind, so it stays.
+                *name = names::unused(&file.name, |n| there.contains_key(&n.to_lowercase()));
+            } else if left.size == file.size {
+                return Ok(());
+            } else {
+                session.patient(STORING, storage.delete(left.handle)).await??;
+            }
+        }
+    }
+    send(session, &storage, at, file, name, before, meter, cancel).await
+}
+
+/// Whether this is the start of the file, or all of it. The end is what would give it away.
+async fn is_part_of(session: &Session, storage: &Storage, left: &ObjectInfo, file: &Push) -> Res<bool> {
+    if left.is_folder() || left.size > file.size {
+        return Ok(false);
+    }
+    let len = left.size.min(256 << 10);
+    if len == 0 {
+        return Ok(true);
+    }
+    let theirs = match session.patient(STALL, storage.read_range(left.handle, left.size - len, len as u32)).await? {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            let e = Fault::from(e);
+            return if e.ends_session() { Err(e) } else { Ok(false) };
+        }
+    };
+    let (mut source, mut ours) = (tokio::fs::File::open(&file.path).await?, Vec::new());
+    source.seek(std::io::SeekFrom::Start(left.size - len)).await?;
+    source.take(len).read_to_end(&mut ours).await?;
+    Ok(ours == theirs)
+}
+
+#[expect(clippy::too_many_arguments)]
 async fn send(
     session: &Session,
     storage: &Storage,
     parent: Option<ObjectHandle>,
     file: &Push,
+    name: &str,
     before: u64,
     meter: &Meter<'_>,
     cancel: &Cancel,
 ) -> Res<()> {
     let mut source = tokio::fs::File::open(&file.path).await?;
     let modified = source.metadata().await?.modified().ok();
-    let mut info = NewObjectInfo::file(&file.name, file.size);
+    let mut info = NewObjectInfo::file(name, file.size);
     if let Some(date) = modified
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .and_then(|d| clock::from_unix(d.as_secs() as i64))

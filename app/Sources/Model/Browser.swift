@@ -505,7 +505,8 @@ import SwiftUI
         begin(transfer, "put", place, ["paths": urls.map(\.path), "parent": parent as Any? ?? NSNull(), "skip": skip]) { [weak self] _ in
             guard let self else { return }
             cache[Place(device: place.device, storage: place.storage, folder: parent)] = nil
-            if self.place == place { refresh() }
+            // The phone may have come back in another port, which makes it another place.
+            refresh()
             gather()
         }
     }

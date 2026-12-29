@@ -163,6 +163,7 @@ struct TransferToast: View {
     private func status(_ t: Transfer) -> String {
         let place = t.toMac ? "To the Mac" : "To the phone"
         if t.wantsPause { return place + ", paused" }
+        if t.away { return place + ", waiting for the phone" }
         guard t.started, let fraction = t.fraction else { return place + (t.started ? "" : ", waiting") }
         return place + ", " + fraction.formatted(.percent.precision(.fractionLength(0)))
     }
@@ -210,6 +211,7 @@ struct TransferToast: View {
             guard let there = t.outcome.there, there > 0, t.outcome.copied != 0 else { return nil }
             return there == 1 ? "1 file was already there" : "\(there.formatted()) files were already there"
         case .active:
+            if t.away { return "Waiting for the phone. Connect it again to carry on." }
             guard t.started else { return t.paused ? "Paused" : nil }
             let style = ByteCountFormatStyle(style: .file, spellsOutZero: false)
             var text = "\(t.bytes.formatted(style)) of \(t.total.formatted(style))"

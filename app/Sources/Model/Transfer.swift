@@ -31,6 +31,8 @@ import Observation
     /// What the person asked for. The phone finishes the bit it's on first.
     private(set) var wantsPause = false
     var held = false
+    /// The phone went away. The copy goes on once it's back.
+    private(set) var away = false
     var canPause: Bool { state == .active && hold != nil }
     var paused: Bool { wantsPause && (held || !started) }
     func pause(_ on: Bool) {
@@ -54,8 +56,8 @@ import Observation
     var started: Bool { files > 0 }
 
     func update(_ m: Message) {
-        if m.type == "paused" || m.type == "resumed" {
-            held = m.type == "paused"
+        if ["paused", "resumed", "waiting", "back"].contains(m.type) {
+            if m.type == "waiting" || m.type == "back" { away = m.type == "waiting" } else { held = m.type == "paused" }
             // The time spent waiting says nothing about the speed.
             (rate, sample, began, secondsLeft) = (nil, nil, nil, nil)
             return

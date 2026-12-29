@@ -171,6 +171,11 @@ impl Cancel {
     pub async fn hold(&self, hub: &Hub, session: &Session, id: u64) -> Res<()> {
         let mut paused = self.paused.subscribe();
         if !*paused.borrow_and_update() {
+            // It may have been paused when the phone went away, and resumed before it came back.
+            let waiting = self.turn.lock().unwrap().is_none();
+            if waiting {
+                self.take_turn(hub.transfers.clone().wait(id)).await?;
+            }
             return Ok(());
         }
         hub.send(json!({"type": "paused", "id": id}));
@@ -214,11 +219,21 @@ pub struct Session {
     known: Mutex<HashMap<u64, Arc<Storage>>>,
     /// Held for reading by anything the user is waiting to see. Copies step aside for it.
     pub browsing: RwLock<()>,
+    /// The pretend phone's cable has been pulled.
+    #[cfg(feature = "virtual-device")]
+    gone: std::sync::atomic::AtomicBool,
 }
 
 impl Session {
     pub fn new(device: MtpDevice) -> Self {
-        Self { device, alive: Mutex::new(Instant::now()), known: Mutex::default(), browsing: RwLock::default() }
+        Self {
+            device,
+            alive: Mutex::new(Instant::now()),
+            known: Mutex::default(),
+            browsing: RwLock::default(),
+            #[cfg(feature = "virtual-device")]
+            gone: Default::default(),
+        }
     }
     pub fn touch(&self) {
         *self.alive.lock().unwrap() = Instant::now();
@@ -226,6 +241,10 @@ impl Session {
     /// Wait for the phone, but give up once nothing at all has moved for `limit`.
     /// Activity from any other request counts, since they share one cable.
     pub async fn patient<T>(&self, limit: Duration, work: impl Future<Output = T>) -> Res<T> {
+        #[cfg(feature = "virtual-device")]
+        if self.gone.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(Fault::Mtp(Error::Disconnected));
+        }
         tokio::pin!(work);
         self.touch();
         loop {
@@ -246,6 +265,60 @@ impl Session {
         let found = Arc::new(self.patient(STALL, self.device.storage(mtp_rs::mtp::StorageId(id))).await??);
         self.known.lock().unwrap().insert(id, found.clone());
         Ok(found)
+    }
+}
+
+/// How long a copy waits for its phone to come back.
+const PATIENCE: Duration = Duration::from_secs(600);
+
+/// A copy's connection to its phone, which can be replaced while the copy is under way.
+pub struct Link {
+    pub key: String,
+    serial: String,
+    session: Option<Arc<Session>>,
+    /// How far the copy had got when the phone last went away, and how often since without getting further.
+    furthest: u64,
+    tries: u32,
+}
+
+impl Link {
+    pub fn new(key: &str, session: Arc<Session>) -> Self {
+        let serial = session.device.device_info().serial_number.clone();
+        Self { key: key.into(), serial, session: Some(session), furthest: 0, tries: 0 }
+    }
+
+    /// Don't keep this across `recover`: the phone can't be opened again until the old connection is gone.
+    pub fn session(&self) -> Res<Arc<Session>> {
+        self.session.clone().ok_or(Fault::Mtp(Error::Disconnected))
+    }
+
+    /// If the connection is what failed, wait for the phone and connect again. Every handle from
+    /// before is worthless afterwards. Anything else, or failing again and again, is handed back.
+    pub async fn recover(&mut self, hub: &Arc<Hub>, id: u64, fault: Fault, bytes: u64, cancel: &Cancel) -> Res<()> {
+        if !fault.ends_session() {
+            return Err(fault);
+        }
+        (self.furthest, self.tries) = if bytes > self.furthest { (bytes, 0) } else { (self.furthest, self.tries + 1) };
+        if self.tries > 5 {
+            return Err(fault);
+        }
+        let Some(lost) = self.session.take() else { return Err(fault) };
+        hub.reconnect(&self.key, &lost);
+        drop(lost);
+        hub.send(json!({"type": "waiting", "id": id}));
+        let until = Instant::now() + PATIENCE;
+        while Instant::now() < until {
+            if let Some((key, session)) = hub.find(&self.serial, &self.key) {
+                (self.key, self.session) = (key, Some(session));
+                hub.send(json!({"type": "back", "id": id}));
+                return Ok(());
+            }
+            tokio::select! {
+                () = sleep(Duration::from_millis(300)) => {}
+                () = cancel.wait() => return Err(Fault::Cancelled),
+            }
+        }
+        Err(fault)
     }
 }
 
@@ -530,6 +603,27 @@ impl Hub {
             .get(key)
             .and_then(|p| p.session.clone())
             .ok_or(Fault::Mtp(Error::Disconnected))
+    }
+
+    /// The phone with this serial number, wherever it's plugged in now. Without a number, only the same
+    /// port will do.
+    fn find(&self, serial: &str, key: &str) -> Option<(String, Arc<Session>)> {
+        self.phones.lock().unwrap().iter().find_map(|(at, p)| {
+            let session = p.session.as_ref()?;
+            let theirs = &session.device.device_info().serial_number;
+            let same = if serial.is_empty() { theirs.is_empty() && at == key } else { theirs == serial };
+            same.then(|| (at.clone(), session.clone()))
+        })
+    }
+
+    /// Pull the pretend phone's cable.
+    #[cfg(feature = "virtual-device")]
+    pub fn unplug(&self) {
+        for phone in self.phones.lock().unwrap().values() {
+            if let Some(session) = &phone.session {
+                session.gone.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
     }
 
     /// Whether this connection is still the one in use.

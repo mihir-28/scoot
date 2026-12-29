@@ -7,7 +7,7 @@ mod hub;
 mod names;
 mod usb;
 
-use hub::{Cancel, Hub, Res};
+use hub::{Cancel, Hub, Link, Res};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -60,6 +60,8 @@ struct Control {
 
 async fn run(hub: &Arc<Hub>, req: &Request, cancel: &Cancel) -> Res<Value> {
     let copying = matches!(req.what, What::Get { .. } | What::Put { .. });
+    // Its handles belong to the connection the phone has now, which may be gone by the time it's this copy's turn.
+    let asked = if copying { Some(Arc::downgrade(&hub.session(&req.device)?)) } else { None };
     match req.what {
         What::Get { .. } | What::Put { .. } => cancel.take_turn(hub.transfers.clone().wait(req.id)).await?,
         What::Thumb { .. } => cancel.take_turn(hub.thumbs.clone().acquire_owned()).await?,
@@ -67,17 +69,35 @@ async fn run(hub: &Arc<Hub>, req: &Request, cancel: &Cancel) -> Res<Value> {
     }
     cancel.check()?;
     let session = hub.session(&req.device)?;
+    if let Some(asked) = asked {
+        if !std::ptr::eq(asked.as_ptr(), &*session) {
+            return Err(hub::Fault::Mtp(mtp_rs::mtp::Error::Disconnected));
+        }
+        let mut link = Link::new(&req.device, session);
+        let result = match &req.what {
+            What::Get { storage, items, dest, skip, remove } => {
+                files::get(hub, &mut link, req.id, *storage, items, dest, *skip, *remove, cancel).await
+            }
+            What::Put { storage, parent, paths, skip } => {
+                files::put(hub, &mut link, req.id, *storage, *parent, paths, *skip, cancel).await
+            }
+            _ => unreachable!("only copies get here"),
+        };
+        match (&result, link.session()) {
+            (Err(e), Ok(session)) if e.ends_session() => hub.reconnect(&link.key, &session),
+            _ if matches!(req.what, What::Put { .. } | What::Get { remove: true, .. }) => hub.refresh_space(&link.key).await,
+            _ => {}
+        }
+        return result;
+    }
     let s = &*session;
-    let browsing = if copying || matches!(req.what, What::Walk { .. }) { None } else { Some(s.browsing.read().await) };
+    let browsing = if matches!(req.what, What::Walk { .. }) { None } else { Some(s.browsing.read().await) };
     let result = match &req.what {
         What::List { storage, parent } => files::list(hub, s, req.id, *storage, *parent, cancel).await,
         What::Gather { storage, roots, whole } => files::gather(hub, s, req.id, *storage, roots, whole, cancel).await,
         What::Walk { storage } => files::walk(hub, s, req.id, *storage, cancel).await,
         What::Thumb { storage, item, dest } => files::thumb(s, *storage, *item, dest).await,
-        What::Get { storage, items, dest, skip, remove } => {
-            files::get(hub, s, req.id, *storage, items, dest, *skip, *remove, cancel).await
-        },
-        What::Put { storage, parent, paths, skip } => files::put(hub, s, req.id, *storage, *parent, paths, *skip, cancel).await,
+        What::Get { .. } | What::Put { .. } => unreachable!("copies are done by now"),
         What::Mkdir { storage, parent, name } => files::make_dir(s, *storage, *parent, name, cancel).await,
         What::Rename { storage, parent, item, name } => {
             files::rename(s, *storage, *parent, *item, name, cancel).await
@@ -87,7 +107,7 @@ async fn run(hub: &Arc<Hub>, req: &Request, cancel: &Cancel) -> Res<Value> {
     drop(browsing);
     match &result {
         Err(e) if e.ends_session() => hub.reconnect(&req.device, &session),
-        _ if matches!(req.what, What::Put { .. } | What::Delete { .. } | What::Get { remove: true, .. }) => hub.refresh_space(&req.device).await,
+        _ if matches!(req.what, What::Delete { .. }) => hub.refresh_space(&req.device).await,
         _ => {}
     }
     result
@@ -129,10 +149,12 @@ fn handle_line(hub: &Arc<Hub>, running: &Running, line: &str) {
 #[tokio::main]
 async fn main() {
     #[cfg(feature = "virtual-device")]
-    pretend_phone();
+    let plugged = pretend_phone(true);
 
     let (out, mut events) = tokio::sync::mpsc::unbounded_channel::<Value>();
     let hub = Hub::new(out);
+    #[cfg(feature = "virtual-device")]
+    pretend_cable(hub.clone(), plugged);
     let watching = tokio::spawn(hub.clone().watch());
 
     if std::env::args().nth(1).as_deref() == Some("check") {
@@ -190,10 +212,10 @@ const PRETEND_SERIAL: &str = "pretend-1";
 
 /// A pretend phone whose files live in the folder named by MTP_PRETEND_PHONE.
 #[cfg(feature = "virtual-device")]
-fn pretend_phone() {
+fn pretend_phone(watch: bool) -> Option<u64> {
     use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig, register_virtual_device};
-    let Some(dir) = std::env::var_os("MTP_PRETEND_PHONE") else { return };
-    let _ = register_virtual_device(&VirtualDeviceConfig {
+    let dir = std::env::var_os("MTP_PRETEND_PHONE")?;
+    let phone = register_virtual_device(&VirtualDeviceConfig {
         manufacturer: "Google".into(),
         model: "Pixel 9 Pro".into(),
         serial: PRETEND_SERIAL.into(),
@@ -206,6 +228,30 @@ fn pretend_phone() {
         undescribable_objects: std::env::var("MTP_PRETEND_UNREADABLE").into_iter().collect(),
         // Real phones send their own local time.
         utc_offset: clock::here(),
+        // It notices changes in the folder a little late, and takes a file that was deleted and sent
+        // again for one that's gone. A copy that goes on after a reconnection does just that.
+        watch_backing_dirs: watch,
         ..Default::default()
+    });
+    Some(phone.location_id)
+}
+
+/// Tests pull the pretend phone's cable with SIGUSR1 and put it back with SIGUSR2.
+#[cfg(feature = "virtual-device")]
+fn pretend_cable(hub: Arc<Hub>, mut plugged: Option<u64>) {
+    use tokio::signal::unix::{SignalKind, signal};
+    let (Ok(mut out), Ok(mut back)) = (signal(SignalKind::user_defined1()), signal(SignalKind::user_defined2())) else { return };
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _ = out.recv() => {
+                    if let Some(at) = plugged.take() {
+                        mtp_rs::virtual_device::unregister_virtual_device(at);
+                        hub.unplug();
+                    }
+                }
+                _ = back.recv() => if plugged.is_none() { plugged = pretend_phone(false) },
+            }
+        }
     });
 }
