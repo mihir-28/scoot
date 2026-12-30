@@ -26,5 +26,6 @@ Every new feature adds one to the version. Versions look like `0.13`, or `0.13.3
 | `0.13` | Six: skipping what's there, backing up any folder, search filters, the list of copies, moving to the Mac, carrying on after the cable comes out |
 | `0.13.3` | Three fixes: looking for updates on every opening, offering them on every page, reading what's new inside the app |
 | `0.13.4` | One fix: an icon that follows the Mac's icon style |
+| `0.13.6` | Two fixes: help inside the app, and a list of every keyboard shortcut |
 
 To publish one, see [Releasing a new version](releasing.md).
