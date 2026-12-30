@@ -84,7 +84,9 @@ struct Commands: SwiftUI.Commands {
 final class Delegate: NSObject, NSApplicationDelegate {
     let browser = Browser()
 
-    func applicationDidFinishLaunching(_ note: Notification) { browser.wireless.start(); browser.updater.start() }
+    func applicationDidFinishLaunching(_ note: Notification) { browser.wireless.start(); browser.updater.look() }
+
+    func applicationDidBecomeActive(_ note: Notification) { browser.updater.look() }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
 

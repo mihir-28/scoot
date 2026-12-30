@@ -38,7 +38,7 @@ struct SettingsView: View {
                 Toggle("Show hidden files", isOn: $browser.showHidden)
             }
             Section {
-                Toggle("Check for updates every day", isOn: .init { browser.updater.automatic } set: { browser.updater.automatic = $0 })
+                Toggle("Look for updates when Scoot opens", isOn: .init { browser.updater.automatic } set: { browser.updater.automatic = $0 })
             } footer: {
                 Text("Scoot asks GitHub for the latest version number and sends nothing about you or your phone.").foregroundStyle(.secondary)
             }

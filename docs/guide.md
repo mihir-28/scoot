@@ -93,8 +93,10 @@ If some files couldn't be copied, the progress note stays and lists them, with t
 
 ## Updating
 
-**From version 0.7 on, Scoot updates itself**, however you installed it. It looks for a new version once a day while it's open
-and offers it on the home screen. Click **Update**. To look right away, choose **Scoot > Check for Updates…**.
+**From version 0.7 on, Scoot updates itself**, however you installed it. It looks for a new version when you open it, and when
+you come back to it after an hour or more, and offers it in the corner of the window. Click **Update**, or the cross to be asked
+again the next time you open Scoot. You can also choose **Scoot > Check for Updates…**. Versions 0.7 and 0.13 look only once a
+day, and offer it on the home screen.
 
 An update waits until nothing is being copied. If Scoot isn't allowed to replace itself, for example because another user
 installed it, it opens the download page instead.
@@ -122,7 +124,7 @@ that way, or [download the new version](https://github.com/mihir-28/scoot/releas
 | Open Scoot when a phone is plugged in | Off at first. Needs Scoot to be in Applications |
 | Backup folder | Asked for the first time you back up |
 | Show hidden files | On at first |
-| Check for updates every day | On at first |
+| Look for updates when Scoot opens | On at first |
 
 ## Shortcuts
 

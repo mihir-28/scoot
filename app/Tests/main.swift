@@ -121,7 +121,7 @@ func findsThings() async throws {
 }
 
 /// An update is only installed when everything about it is right.
-func updates() throws {
+func updates() async throws {
     check(Updater.isNewer("0.10", than: "0.9") && Updater.isNewer("1.0", than: "0.9.9") && !Updater.isNewer("0.7.0", than: "0.7") && !Updater.isNewer("0.6", than: "0.7"), "knows which version is newer")
     func answer(_ digest: String, host: String = "github.com") -> Data {
         Data("""
@@ -131,6 +131,31 @@ func updates() throws {
     }
     check(Updater.read(answer("\"sha256:AB\""))?.version == "0.8" && Updater.read(answer("\"sha256:AB\""))?.digest == "ab", "reads a release")
     check(Updater.read(answer("null")) == nil && Updater.read(answer("\"sha256:AB\"", host: "github.com.evil.test")) == nil && Updater.read(Data("{}".utf8)) == nil, "but not one without a checksum, or from elsewhere")
+    // Opening Scoot is enough to be told about a new version.
+    let updater = Updater()
+    var asked = 0, offline = true, latest = "v0.8"
+    updater.ask = {
+        asked += 1
+        if offline { throw URLError(.notConnectedToInternet) }
+        return Data(String(decoding: answer("\"sha256:AB\""), as: UTF8.self).replacing("v0.8", with: latest).utf8)
+    }
+    func offered() -> String? { if case .available(let release) = updater.stage { release.version } else { nil } }
+    let start = Date()
+    await updater.look(now: start)?.value
+    offline = false
+    await updater.look(now: start)?.value
+    check(asked == 2 && offered() == "0.8", "a new version is offered on opening, as soon as there's a connection")
+    updater.dismiss()
+    await updater.look(now: start.addingTimeInterval(60))?.value
+    check(asked == 2 && offered() == nil, "coming back a minute later doesn't ask again")
+    await updater.look(now: start.addingTimeInterval(4000))?.value
+    check(asked == 3 && offered() == nil, "an hour later it does, and leaves alone what was turned down")
+    latest = "v0.9"
+    await updater.look(now: Date().addingTimeInterval(4000))?.value
+    check(offered() == "0.9", "but offers anything newer")
+    updater.dismiss()
+    try await updater.check()
+    check(offered() == "0.9", "and the menu always answers")
     let box = mac.appending(path: "updates"), app = box.appending(path: "Applications/Scoot.app"), zip = box.appending(path: "Scoot.zip")
     func run(_ tool: String, _ arguments: String...) throws { let p = Process(); p.executableURL = URL(filePath: tool); p.arguments = arguments; p.standardError = FileHandle.nullDevice; try p.run(); p.waitUntilExit() }
     func make(_ version: String, at app: URL, id: String = "local.scoot.app", needs: String = "26.0") throws {
@@ -272,7 +297,7 @@ func run() async throws {
     Backup.store = UserDefaults(suiteName: settings)!
     smallThings()
     try await findsThings()
-    try updates()
+    try await updates()
     try files.createDirectory(at: phone.appending(path: "DCIM/Best"), withIntermediateDirectories: true)
     try files.createDirectory(at: mac.appending(path: "Album"), withIntermediateDirectories: true)
     try "one".write(to: phone.appending(path: "one.txt"), atomically: false, encoding: .utf8)

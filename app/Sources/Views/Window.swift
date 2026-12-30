@@ -9,6 +9,8 @@ struct Window: View {
                 if browser.place != nil, browser.device?.photosOnly == true { PhotosOnlyNote() }
             }
             .frame(minWidth: 780, minHeight: 560)
+            // Before the selection bar, so it sits above that rather than under it.
+            .overlay(alignment: .bottomTrailing) { UpdateOffer(updater: browser.updater, busy: !browser.active.isEmpty) }
             .safeAreaInset(edge: .bottom, spacing: 0) { SelectionBar(browser: browser) }
             // Laid over the window, so nothing moves when it comes and goes.
             .overlay(alignment: .topTrailing) { TransferToast(browser: browser) }

@@ -99,7 +99,7 @@ Narrow it down by kind, size or date, or use those alone to find the biggest fil
 - **No half-finished files.** A file gets its name only once all of it has arrived.
 - **Files over 4 GB** work.
 - **Keep browsing** while something is copying, or **pause** it and let a quicker copy go first.
-- **Updates itself** when you say so. Scoot looks for a new version once a day.
+- **Updates itself** when you say so. Scoot looks for a new version whenever you open it.
 - **Open by itself** when you plug in a phone, if you turn that on.
 - **Light and dark**, VoiceOver labels, and respect for Reduce Motion and Reduce Transparency.
 - **A new pattern on the phone** every half a minute. Click it if you can't wait.
@@ -126,9 +126,8 @@ The full name matters: plain `scoot` in Homebrew is a different app.
 
 ### Updates
 
-When there's a new version, Scoot offers it on the home screen. Click **Update** and it downloads, checks and opens the new
-one in a few seconds, with no trip to System Settings. To look right away, choose **Scoot > Check for Updates…**. To stop
-the daily check, turn it off in Settings.
+Open Scoot, and if there's a new version it says so in the corner of the window. Click **Update** and it downloads, checks and
+opens the new one in a few seconds, with no trip to System Settings. You can turn this off in Settings.
 
 This works the same if you installed Scoot with Homebrew. You can use Homebrew instead if you prefer:
 

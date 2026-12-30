@@ -13,43 +13,50 @@ import SwiftUI
     nonisolated static let latest = URL(string: "https://api.github.com/repos/mihir-28/scoot/releases/latest")!
     private(set) var stage = Stage.idle
     var automatic = UserDefaults.standard.object(forKey: "checksForUpdates") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(automatic, forKey: "checksForUpdates"); if automatic { start() } }
+        didSet { UserDefaults.standard.set(automatic, forKey: "checksForUpdates"); if automatic { look() } }
     }
-    @ObservationIgnored private var timer: Task<Void, Never>?
+    /// When GitHub last answered, and the version turned down since Scoot was opened.
+    @ObservationIgnored private var looked: Date?
+    @ObservationIgnored private var declined: String?
+    /// Asks GitHub about the latest release. Tests answer for it.
+    @ObservationIgnored var ask: () async throws -> Data = Updater.askGitHub
 
     static var current: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
 
-    /// Once a day, for as long as Scoot is open.
-    func start() {
-        timer?.cancel()
-        timer = Task {
-            try? await Task.sleep(for: .seconds(5))
-            while !Task.isCancelled, automatic {
-                let last = UserDefaults.standard.object(forKey: "checkedForUpdates") as? Date ?? .distantPast
-                if abs(last.timeIntervalSinceNow) > 24 * 3600 { _ = try? await check() }
-                try? await Task.sleep(for: .seconds(3600))
-            }
-        }
+    /// Called when Scoot opens and whenever it comes to the front, so a new version shows up by itself.
+    /// Without an answer, as when the Mac is offline, the next time tries again.
+    @discardableResult
+    func look(now: Date = Date()) -> Task<Void, Never>? {
+        guard automatic, stage == .idle, looked.map({ abs(now.timeIntervalSince($0)) > 3600 }) ?? true else { return nil }
+        return Task { _ = try? await check(unless: declined) }
     }
 
-    /// The newer version, if there is one.
-    func check() async throws -> Release? {
+    /// The newer version, if there is one, other than one already turned down.
+    @discardableResult
+    func check(unless declined: String? = nil) async throws -> Release? {
         guard stage == .idle else { if case .available(let release) = stage { return release }; return nil }
         stage = .checking
         defer { if stage == .checking { stage = .idle } }
-        var request = URLRequest(url: Self.latest, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        let (data, reply) = try await URLSession.shared.data(for: request)
-        guard (reply as? HTTPURLResponse)?.statusCode == 200, let release = Self.read(data) else {
-            throw UpdateError("GitHub didn’t give a clear answer. Try again later.")
-        }
-        UserDefaults.standard.set(Date(), forKey: "checkedForUpdates")
-        guard Self.isNewer(release.version, than: Self.current) else { return nil }
+        guard let release = Self.read(try await ask()) else { throw UpdateError("GitHub didn’t give a clear answer. Try again later.") }
+        looked = Date()
+        guard Self.isNewer(release.version, than: Self.current), release.version != declined else { return nil }
         stage = .available(release)
         return release
     }
 
-    func dismiss() { stage = .idle }
+    private static func askGitHub() async throws -> Data {
+        var request = URLRequest(url: latest, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        let (data, reply) = try await URLSession.shared.data(for: request)
+        guard (reply as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError("GitHub didn’t give a clear answer. Try again later.") }
+        return data
+    }
+
+    /// Not now. It's offered again the next time Scoot opens.
+    func dismiss() {
+        if case .available(let release) = stage { declined = release.version }
+        stage = .idle
+    }
 
     /// From the menu, where people expect an answer either way.
     func checkNow() {
@@ -191,11 +198,18 @@ nonisolated struct UpdateError: LocalizedError {
     init(_ text: String) { errorDescription = text }
 }
 
-/// A quiet offer in the corner of the home screen.
+/// A quiet offer in the corner of the window, whichever page it's on.
 struct UpdateOffer: View {
     let updater: Updater, busy: Bool
 
     var body: some View {
+        ZStack {
+            if updater.stage != .idle, updater.stage != .checking { offer.padding(16).transition(.opacity) }
+        }
+        .animation(.smooth(duration: 0.3), value: updater.stage)
+    }
+
+    private var offer: some View {
         HStack(spacing: 10) {
             switch updater.stage {
             case .available(let release):
@@ -205,7 +219,7 @@ struct UpdateOffer: View {
                     .help(busy ? "You can update once the copy has finished" : "Update and open Scoot again")
                 Button("Not now", systemImage: "xmark") { updater.dismiss() }
                     .labelStyle(.iconOnly).buttonStyle(.borderless).frame(width: 22, height: 22).contentShape(.rect)
-                    .help("Ask again later")
+                    .help("Ask again the next time Scoot opens")
             case .installing(let release):
                 ProgressView().controlSize(.small)
                 Text("Updating to \(release.version)…")

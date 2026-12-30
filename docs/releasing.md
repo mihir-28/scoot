@@ -39,7 +39,8 @@ Never replace `Scoot.zip` in a published release. The cask's checksum would no l
 
 ## 3. Check the update inside the app
 
-Open the previous version and choose **Scoot > Check for Updates…**. It should offer the new one, install it and open again.
+Open the previous version. Within a few seconds it should offer the new one in the corner of the window. Click **Update**: it
+should install it and open again.
 
 ## What Scoot's updates rely on
 

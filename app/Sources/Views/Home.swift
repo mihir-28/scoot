@@ -104,12 +104,6 @@ struct Home: View {
         .padding(.bottom, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { Wash(pattern: browser.pattern) }
-        .overlay(alignment: .bottomTrailing) {
-            if browser.updater.stage != .idle, browser.updater.stage != .checking {
-                UpdateOffer(updater: browser.updater, busy: !browser.active.isEmpty).padding(16).transition(.opacity)
-            }
-        }
-        .animation(.smooth(duration: 0.3), value: browser.updater.stage)
         .animation(.smooth(duration: 0.5), value: ready)
         .animation(.easeInOut(duration: 2.5), value: browser.pattern)
         .task(id: browser.pattern) { await wait() }
