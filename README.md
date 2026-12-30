@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="docs/images/icon.png" width="128" alt="">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/icon-dark.png">
+  <img src="docs/images/icon.png" width="128" alt="">
+</picture>
 
 # Scoot
 
@@ -101,7 +104,7 @@ Narrow it down by kind, size or date, or use those alone to find the biggest fil
 - **Keep browsing** while something is copying, or **pause** it and let a quicker copy go first.
 - **Updates itself** when you say so. Scoot looks for a new version whenever you open it.
 - **Open by itself** when you plug in a phone, if you turn that on.
-- **Light and dark**, VoiceOver labels, and respect for Reduce Motion and Reduce Transparency.
+- **Light and dark**, with an icon that follows your Mac's icon style: light, dark, clear or tinted. VoiceOver labels, and respect for Reduce Motion and Reduce Transparency.
 - **A new pattern on the phone** every half a minute. Click it if you can't wait.
 
 ## Install

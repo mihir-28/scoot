@@ -1,4 +1,4 @@
-// Draws the app icon: a phone made of your photos, with one sliding out to the Mac.
+// Draws AppIcon.icns, the plain light icon for anything that can't show the layered one in AppIcon.icon.
 // Usage: icon <output.iconset> [preview.png]
 import AppKit
 import SwiftUI

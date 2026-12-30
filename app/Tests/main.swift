@@ -35,8 +35,10 @@ func read(_ image: CIImage) -> String? {
 /// The code has an icon over its middle. It must still scan when small, blurred, tilted or dim.
 func codesScan() {
     var missed: [String] = []
-    for _ in 0..<12 {
-        let link = Ticket().link, icon = NSWorkspace.shared.icon(for: .application)
+    // The icon follows the system's theme, so try the hardest one too: solid black.
+    let black = NSImage(size: NSSize(width: 512, height: 512), flipped: false) { NSColor.black.setFill(); NSBezierPath(roundedRect: $0.insetBy(dx: 50, dy: 50), xRadius: 90, yRadius: 90).fill(); return true }
+    for round in 0..<12 {
+        let link = Ticket().link, icon = round.isMultiple(of: 2) ? NSWorkspace.shared.icon(for: .application) : black
         icon.size = NSSize(width: 512, height: 512)
         guard let drawn = Wireless.draw(link, icon: icon)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return check(false, "a code can be drawn") }
         let white = CIImage(color: .white), code = CIImage(cgImage: drawn), wide = code.extent.insetBy(dx: -60, dy: -60)
