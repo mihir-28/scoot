@@ -26,7 +26,7 @@ Build ────────┤
 Version ──────┘
 ```
 
-A push without a tag runs the tests and the build, and stops there.
+Only the tag starts it. Pushes and pull requests run nothing on GitHub, so run `scripts/test.sh` yourself before merging.
 
 **The tag has to match `Info.plist`**: `v0.8` for `0.8`. If they differ, nothing is published, because Scoot would refuse to
 install the update.

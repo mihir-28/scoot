@@ -22,7 +22,7 @@ open --env MTP_PRETEND_PHONE=/some/folder "build.noindex/Scoot (Pretend).app"
 ```
 
 `scripts/test.sh engine` and `scripts/test.sh app` run one half of the tests. GitHub runs both halves and the build side by side
-on every push.
+for every release.
 
 ## Where things are
 
