@@ -29,8 +29,8 @@ for every release.
 | Folder | What's in it |
 |---|---|
 | `engine/src/` | Talks to phones over USB. `hub.rs` keeps each phone connected, and `files/` lists, copies and edits. |
-| `app/Sources/App/` | Where the app starts, the menus, opening on plug-in, and updates. |
-| `app/Sources/Model/` | What Scoot knows. `Browser.swift` holds what's on screen, `Browser+Copying.swift` the copies, `Filter.swift` narrows searches, `Index.swift` everything on the phone for search and sizes, `Backup.swift` the backup, `Engine.swift` the line to the engine. |
+| `app/Sources/App/` | Where the app starts, the menus and their shortcuts, opening on plug-in, and updates. |
+| `app/Sources/Model/` | What Scoot knows. `Browser.swift` holds what's on screen, `Browser+Copying.swift` the copies, `Filter.swift` narrows searches, `Index.swift` everything on the phone for search and sizes, `Backup.swift` the backup, `Engine.swift` the line to the engine, `Notes.swift` the release notes, `Guide.swift` what Help says. |
 | `app/Sources/Views/` | The window, one part per file. |
 | `app/Sources/Wireless/` | The Wi-Fi side: Quick Share, both ways. |
 | `app/Resources/` | The icon and `Info.plist`, which holds the version. `AppIcon.icon` is the icon's layers and colours, and `Assets.car` is the same compiled, by `scripts/icon.sh`. |

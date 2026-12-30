@@ -130,6 +130,8 @@ that way, or [download the new version](https://github.com/mihir-28/scoot/releas
 
 ## Shortcuts
 
+They're also in the app, under **Help > Keyboard Shortcuts**.
+
 | | |
 |---|---|
 | ⌘0 · ⌘1 · ⌘2 · ⌘3 | Home, Photos, Videos, All Files |
@@ -148,3 +150,4 @@ that way, or [download the new version](https://github.com/mihir-28/scoot/releas
 | Space | Quick Look |
 | ⌘-click · ⇧-click · ⌘A · Esc | Select several, a range, everything or nothing |
 | ⇧⌘. | Show or hide hidden files |
+| ⌘, · ⌘? · ⌘/ | Settings, help, and this list |

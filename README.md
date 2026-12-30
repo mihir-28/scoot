@@ -166,7 +166,8 @@ Version 0.3 can't update itself. Coming from there, use Homebrew or install the 
 | ⇧⌘. | Show or hide hidden files |
 | ⌘[ · ⌘] | Back, forward |
 
-There are [a few more](docs/guide.md#shortcuts) for adding, renaming and deleting files.
+There are [a few more](docs/guide.md#shortcuts) for adding, renaming and deleting files. In Scoot, press ⌘/ to see them all, or
+⌘? for help.
 
 ## Questions
 

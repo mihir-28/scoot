@@ -13,13 +13,21 @@ struct Scoot: App {
     var body: some Scene {
         SwiftUI.Window("Scoot", id: "main") { Window(browser: delegate.browser) }
             .defaultSize(width: 880, height: 660)
-            .commands { Commands(browser: delegate.browser) }
+            .commands { Commands(browser: delegate.browser, guide: delegate.guide) }
+        SwiftUI.Window("Scoot Help", id: Help.window) { Help(guide: delegate.guide) }
+            .defaultSize(width: 960, height: 710)
+            // Its place is in the Help menu, and it shouldn't open by itself.
+            .commandsRemoved()
+            .defaultLaunchBehavior(.suppressed)
+            .restorationBehavior(.disabled)
         Settings { SettingsView(browser: delegate.browser) }
     }
 }
 
 struct Commands: SwiftUI.Commands {
     @Bindable var browser: Browser
+    let guide: Guide
+    @Environment(\.openWindow) private var openWindow
 
     var body: some SwiftUI.Commands {
         CommandGroup(after: .appInfo) {
@@ -31,59 +39,64 @@ struct Commands: SwiftUI.Commands {
         }
         CommandGroup(replacing: .newItem) {
             Button("New Folder") { browser.newFolder() }
-                .keyboardShortcut("n", modifiers: [.command, .shift]).disabled(!browser.canEditFolder)
+                .keys(.newFolder).disabled(!browser.canEditFolder)
             Button("Send over Wi-Fi…") { browser.wireless.chooseAndSend() }
-                .keyboardShortcut("o", modifiers: [.command, .shift])
+                .keys(.send)
             Button("Add Files…") { browser.addFiles() }
-                .keyboardShortcut("o").disabled(!browser.canWrite)
+                .keys(.add).disabled(!browser.canWrite)
             Divider()
             Button("Back Up New Photos") { browser.backUp() }
-                .keyboardShortcut("b").disabled(browser.place == nil || browser.backingUp || browser.backup.fresh.isEmpty)
+                .keys(.backUp).disabled(browser.place == nil || browser.backingUp || browser.backup.fresh.isEmpty)
             Divider()
             Button(browser.current?.wantsPause == true ? "Resume Copying" : "Pause Copying") { if let t = browser.current { t.pause(!t.wantsPause) } }
-                .keyboardShortcut("p", modifiers: [.command, .shift]).disabled(browser.current?.canPause != true)
+                .keys(.pause).disabled(browser.current?.canPause != true)
             Divider()
             Button("Save to Downloads") { browser.saveToDownloads() }
-                .keyboardShortcut("s").disabled(browser.selection.isEmpty)
+                .keys(.save).disabled(browser.selection.isEmpty)
             Button("Save To…") { browser.saveToFolder() }
-                .keyboardShortcut("s", modifiers: [.command, .shift]).disabled(browser.selection.isEmpty)
+                .keys(.saveTo).disabled(browser.selection.isEmpty)
             Button("Move to Mac…") { browser.moveToFolder() }.disabled(browser.selection.isEmpty || !browser.canWrite)
             Divider()
             Button("Delete…") { browser.confirmingDelete = browser.selected }
-                .keyboardShortcut(.delete).disabled(browser.selection.isEmpty || !browser.canWrite)
+                .keys(.delete).disabled(browser.selection.isEmpty || !browser.canWrite)
         }
         CommandGroup(replacing: .textEditing) {
-            Button("Find on Phone") { browser.startSearch() }.keyboardShortcut("f").disabled(browser.place == nil)
+            Button("Find on Phone") { browser.startSearch() }.keys(.find).disabled(browser.place == nil)
         }
         CommandGroup(after: .pasteboard) {
             Button("Paste Files to Phone") { browser.paste() }
-                .keyboardShortcut("v", modifiers: [.command, .option]).disabled(!browser.canWrite)
+                .keys(.paste).disabled(!browser.canWrite)
         }
         CommandGroup(before: .toolbar) {
             Toggle("Show Hidden Files", isOn: $browser.showHidden)
-                .keyboardShortcut(".", modifiers: [.command, .shift])
+                .keys(.hidden)
             Button("Refresh") { browser.refresh(); browser.gather() }
-                .keyboardShortcut("r").disabled(browser.place == nil)
+                .keys(.refresh).disabled(browser.place == nil)
             Divider()
         }
+        CommandGroup(replacing: .help) {
+            Button("Scoot Help") { if guide.topic == .shortcuts { guide.topic = .connect }; openWindow(id: Help.window) }.keys(.help)
+            Button("Keyboard Shortcuts") { guide.topic = .shortcuts; openWindow(id: Help.window) }.keys(.shortcuts)
+        }
         CommandMenu("Go") {
-            Button("Home") { browser.show(.home) }.keyboardShortcut("0").disabled(!browser.canGoBack)
-            Button("Photos") { browser.show(.photos) }.keyboardShortcut("1").disabled(browser.place == nil)
-            Button("Videos") { browser.show(.videos) }.keyboardShortcut("2").disabled(browser.place == nil)
-            Button("All Files") { browser.show(.files) }.keyboardShortcut("3").disabled(browser.place == nil)
+            Button("Home") { browser.show(.home) }.keys(.home).disabled(!browser.canGoBack)
+            Button("Photos") { browser.show(.photos) }.keys(.photos).disabled(browser.place == nil)
+            Button("Videos") { browser.show(.videos) }.keys(.videos).disabled(browser.place == nil)
+            Button("All Files") { browser.show(.files) }.keys(.allFiles).disabled(browser.place == nil)
             Divider()
-            Button("Back") { browser.back() }.keyboardShortcut("[").disabled(!browser.canGoBack)
-            Button("Forward") { browser.goForward() }.keyboardShortcut("]").disabled(browser.forward.isEmpty)
+            Button("Back") { browser.back() }.keys(.back).disabled(!browser.canGoBack)
+            Button("Forward") { browser.goForward() }.keys(.forward).disabled(browser.forward.isEmpty)
             Button("Enclosing Folder") { browser.back() }
-                .keyboardShortcut(.upArrow).disabled(!browser.canGoBack)
+                .keys(.up).disabled(!browser.canGoBack)
             Button("Open") { if let item = browser.selected.first { browser.open(item) } }
-                .keyboardShortcut(.downArrow).disabled(browser.selection.count != 1)
+                .keys(.open).disabled(browser.selection.count != 1)
         }
     }
 }
 
 final class Delegate: NSObject, NSApplicationDelegate {
     let browser = Browser()
+    let guide = Guide()
 
     func applicationDidFinishLaunching(_ note: Notification) { browser.wireless.start(); browser.updater.look() }
 

@@ -58,6 +58,11 @@ func codesScan() {
 }
 
 func smallThings() {
+    // Help lists every shortcut there is, and no two do different things.
+    let listed = Shortcut.sections.flatMap(\.rows).map { $0.caps.joined() }
+    check(Shortcut.allCases.allSatisfy { s in listed.filter { $0 == s.caps.joined() }.count == 1 }, "every shortcut in the menus is in Help, once")
+    check(Set(listed).count == listed.count, "and none is used twice")
+    check(Topic.allCases.allSatisfy { $0 == .shortcuts || Notes.blocks($0.text).count > 3 }, "every page of Help has something to say")
     codesScan()
     let albums = ["DCIM/Camera": "Camera", "DCIM": "Camera", "DCIM/100ANDRO": "Camera", "DCIM/Screenshots": "Screenshots",
                   "Pictures/Instagram": "Instagram", "pictures/reddit/saved": "Reddit", "Download/x": "Downloads", "Movies": "Movies", "DCIM/MyAlbums/Goa Trip": "Goa Trip",
