@@ -27,5 +27,6 @@ Every new feature adds one to the version. Versions look like `0.13`, or `0.13.3
 | `0.13.3` | Three fixes: looking for updates on every opening, offering them on every page, reading what's new inside the app |
 | `0.13.4` | One fix: an icon that follows the Mac's icon style |
 | `0.13.6` | Two fixes: help inside the app, and a list of every keyboard shortcut |
+| `0.13.8` | Two fixes: help in the main window, and a window that keeps its size when something is selected |
 
 To publish one, see [Releasing a new version](releasing.md).
