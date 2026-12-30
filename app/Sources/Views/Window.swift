@@ -23,6 +23,10 @@ struct Window: View {
             .sheet(item: .init { browser.wireless.outbox } set: { if $0 == nil { browser.wireless.closeOutbox() } }) { outbox in
                 SendSheet(outbox: outbox, wireless: browser.wireless)
             }
+            // Someone sending files is waiting for an answer, so that comes first.
+            .sheet(isPresented: .init { browser.updater.showingNotes && browser.wireless.request == nil } set: { browser.updater.showingNotes = $0 }) {
+                Changelog(updater: browser.updater, busy: !browser.active.isEmpty) { browser.updater.showingNotes = false }
+            }
             .alert("That Didn’t Work", isPresented: .init { browser.alert != nil } set: { _ in browser.alert = nil }) {
             } message: { Text(browser.alert ?? "") }
             .confirmationDialog(deleteTitle, isPresented: .init { !browser.confirmingDelete.isEmpty } set: {

@@ -98,6 +98,8 @@ you come back to it after an hour or more, and offers it in the corner of the wi
 again the next time you open Scoot. You can also choose **Scoot > Check for Updates…**. Versions 0.7 and 0.13 look only once a
 day, and offer it on the home screen.
 
+**What's New** lists what changed in every version, inside Scoot. It's also in the **Scoot** menu.
+
 An update waits until nothing is being copied. If Scoot isn't allowed to replace itself, for example because another user
 installed it, it opens the download page instead.
 

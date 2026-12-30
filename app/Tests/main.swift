@@ -134,7 +134,7 @@ func updates() async throws {
     // Opening Scoot is enough to be told about a new version.
     let updater = Updater()
     var asked = 0, offline = true, latest = "v0.8"
-    updater.ask = {
+    updater.ask = { _ in
         asked += 1
         if offline { throw URLError(.notConnectedToInternet) }
         return Data(String(decoding: answer("\"sha256:AB\""), as: UTF8.self).replacing("v0.8", with: latest).utf8)
@@ -156,6 +156,20 @@ func updates() async throws {
     updater.dismiss()
     try await updater.check()
     check(offered() == "0.9", "and the menu always answers")
+    // What changed can be read inside Scoot.
+    let body = "Intro **bold**.\\r\\n\\r\\n## What's new\\r\\n\\r\\n- One\\r\\n- Two\\r\\n\\r\\n## Install\\r\\n\\r\\n1. Secret\\r\\n```\\r\\nbrew\\r\\n```\\r\\n\\r\\n## Good to know\\r\\n\\r\\n1. Step\\r\\n```sh\\r\\n# not a title\\r\\n  go\\r\\n```"
+    func release(_ tag: String, draft: Bool = false) -> String { "{\"tag_name\":\"\(tag)\",\"body\":\"\(body)\",\"published_at\":\"2026-12-29T17:22:15Z\",\"draft\":\(draft),\"prerelease\":false}" }
+    let list = "[" + [release("v0.7"), release("v0.13"), release("v0.13.1"), release("v0.20", draft: true)].joined(separator: ",") + "]"
+    check(Notes.read(Data(list.utf8))?.map(\.version) == ["0.13.1", "0.13", "0.7"], "lists every version, newest first, without drafts")
+    let read = Notes.read(Data(list.utf8))?.first?.blocks ?? []
+    let expected: [Notes.Block] = [.text("Intro **bold**."), .item(mark: "•", "One"), .item(mark: "•", "Two"), .heading("Good to know"), .item(mark: "1.", "Step"), .code("# not a title\n  go")]
+    check(read == expected, "and what changed, without how to install: \(read)")
+    updater.ask = { _ in throw URLError(.notConnectedToInternet) }
+    await updater.loadNotes()
+    check(updater.notesFailed && updater.notes.isEmpty, "and says so when there's no connection")
+    updater.ask = { _ in Data(list.utf8) }
+    await updater.loadNotes()
+    check(!updater.notesFailed && updater.notes.count == 3, "then works on trying again")
     let box = mac.appending(path: "updates"), app = box.appending(path: "Applications/Scoot.app"), zip = box.appending(path: "Scoot.zip")
     func run(_ tool: String, _ arguments: String...) throws { let p = Process(); p.executableURL = URL(filePath: tool); p.arguments = arguments; p.standardError = FileHandle.nullDevice; try p.run(); p.waitUntilExit() }
     func make(_ version: String, at app: URL, id: String = "local.scoot.app", needs: String = "26.0") throws {

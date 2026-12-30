@@ -8,7 +8,7 @@ Scoot has no account, no ads and no tracking. This page lists what it connects t
 |---|---|---|
 | The phone, over USB | While Scoot is open | Requests for files, and the files you copy to it |
 | Phones on your Wi-Fi | While Scoot is open, if receiving is on, or when you send | The name in Settings, so phones can find the Mac, and the files you send |
-| GitHub | When you open Scoot or come back to it, at most once an hour, when you check by hand, and when you update | A request for the latest version, and for the download if you accept it |
+| GitHub | When you open Scoot or come back to it, at most once an hour, when you check by hand or read what's new, and when you update | A request for the latest version or the list of them, and for the download if you accept it |
 
 GitHub sees your IP address, as any website does. Nothing about you, your phone or your files is included. Turn the
 automatic check off in **Settings**.

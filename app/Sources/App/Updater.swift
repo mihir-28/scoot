@@ -11,6 +11,7 @@ import SwiftUI
     enum Stage: Equatable { case idle, checking, available(Release), installing(Release) }
 
     nonisolated static let latest = URL(string: "https://api.github.com/repos/mihir-28/scoot/releases/latest")!
+    nonisolated static let all = URL(string: "https://api.github.com/repos/mihir-28/scoot/releases?per_page=30")!
     private(set) var stage = Stage.idle
     var automatic = UserDefaults.standard.object(forKey: "checksForUpdates") as? Bool ?? true {
         didSet { UserDefaults.standard.set(automatic, forKey: "checksForUpdates"); if automatic { look() } }
@@ -18,8 +19,19 @@ import SwiftUI
     /// When GitHub last answered, and the version turned down since Scoot was opened.
     @ObservationIgnored private var looked: Date?
     @ObservationIgnored private var declined: String?
-    /// Asks GitHub about the latest release. Tests answer for it.
-    @ObservationIgnored var ask: () async throws -> Data = Updater.askGitHub
+    /// Asks GitHub. Tests answer for it.
+    @ObservationIgnored var ask: (URL) async throws -> Data = Updater.askGitHub
+
+    /// What changed in each version, and whether that's on screen.
+    private(set) var notes: [Notes] = []
+    private(set) var notesFailed = false
+    var showingNotes = false
+
+    func loadNotes() async {
+        notesFailed = false
+        guard let data = try? await ask(Self.all), let found = Notes.read(data), !found.isEmpty else { return notesFailed = true }
+        notes = found
+    }
 
     static var current: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
 
@@ -37,15 +49,15 @@ import SwiftUI
         guard stage == .idle else { if case .available(let release) = stage { return release }; return nil }
         stage = .checking
         defer { if stage == .checking { stage = .idle } }
-        guard let release = Self.read(try await ask()) else { throw UpdateError("GitHub didn’t give a clear answer. Try again later.") }
+        guard let release = Self.read(try await ask(Self.latest)) else { throw UpdateError("GitHub didn’t give a clear answer. Try again later.") }
         looked = Date()
         guard Self.isNewer(release.version, than: Self.current), release.version != declined else { return nil }
         stage = .available(release)
         return release
     }
 
-    private static func askGitHub() async throws -> Data {
-        var request = URLRequest(url: latest, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+    private static func askGitHub(_ url: URL) async throws -> Data {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         let (data, reply) = try await URLSession.shared.data(for: request)
         guard (reply as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError("GitHub didn’t give a clear answer. Try again later.") }
@@ -68,7 +80,12 @@ import SwiftUI
                     alert.informativeText = "You have \(Self.current). Updating takes a few seconds and opens Scoot again."
                     alert.addButton(withTitle: "Update")
                     alert.addButton(withTitle: "Later")
-                    if alert.runModal() == .alertFirstButtonReturn { install() }
+                    alert.addButton(withTitle: "What’s New")
+                    switch alert.runModal() {
+                    case .alertFirstButtonReturn: install()
+                    case .alertThirdButtonReturn: showingNotes = true
+                    default: break
+                    }
                     return
                 }
                 alert.messageText = "Scoot is up to date"
@@ -214,7 +231,7 @@ struct UpdateOffer: View {
             switch updater.stage {
             case .available(let release):
                 Text("Scoot \(release.version) is ready")
-                Button("What’s New") { NSWorkspace.shared.open(release.page) }.buttonStyle(.link)
+                Button("What’s New") { updater.showingNotes = true }.buttonStyle(.link)
                 Button("Update") { updater.install() }.disabled(busy)
                     .help(busy ? "You can update once the copy has finished" : "Update and open Scoot again")
                 Button("Not now", systemImage: "xmark") { updater.dismiss() }

@@ -126,8 +126,9 @@ The full name matters: plain `scoot` in Homebrew is a different app.
 
 ### Updates
 
-Open Scoot, and if there's a new version it says so in the corner of the window. Click **Update** and it downloads, checks and
-opens the new one in a few seconds, with no trip to System Settings. You can turn this off in Settings.
+Open Scoot, and if there's a new version it says so in the corner of the window. Click **What's New** to read
+what changed, right there. Click **Update** and it downloads, checks and opens the new one in a few seconds, with no trip to
+System Settings. You can turn this off in Settings.
 
 This works the same if you installed Scoot with Homebrew. You can use Homebrew instead if you prefer:
 

@@ -24,6 +24,7 @@ struct Commands: SwiftUI.Commands {
     var body: some SwiftUI.Commands {
         CommandGroup(after: .appInfo) {
             Button("Check for Updates…") { browser.updater.checkNow() }.disabled(browser.updater.stage == .checking)
+            Button("What’s New in Scoot") { browser.updater.showingNotes = true }
             Button("Open Source Licenses") {
                 if let list = Bundle.main.url(forResource: "Licenses", withExtension: "txt") { NSWorkspace.shared.open(list) }
             }

@@ -14,6 +14,9 @@ which lives in [another repository](https://github.com/mihir-28/homebrew-tap) an
    git push origin v0.8
    ```
 
+People read these notes inside Scoot too, under **What's New**. It shows headings, lists, bold text, `code`, links and code blocks,
+and leaves out any section whose title starts with "Install".
+
 One [workflow](../.github/workflows/scoot.yml) does the rest. Each step starts once those before it have passed:
 
 ```
