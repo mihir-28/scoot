@@ -151,3 +151,4 @@ They're also in the app, under **Help > Keyboard Shortcuts**.
 | ⌘-click · ⇧-click · ⌘A · Esc | Select several, a range, everything or nothing |
 | ⇧⌘. | Show or hide hidden files |
 | ⌘, · ⌘? · ⌘/ | Settings, help, and this list |
+| ⇧⌘I | Send a problem or an idea |

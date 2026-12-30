@@ -34,6 +34,7 @@ import SwiftUI
     let index = Index()
     let updater = Updater()
     let guide = Guide()
+    let report = Report()
     @ObservationIgnored private(set) lazy var wireless = Wireless(self)
     private(set) var forward: [Folder] = []
     private(set) var items: [Item] = []
@@ -110,6 +111,7 @@ import SwiftUI
         return Place(device: device.id, storage: storageID, folder: path.last?.id)
     }
     var title: String {
+        if report.isOpen { return "Feedback" }
         if guide.isOpen { return "Help" }
         return switch screen {
         case .home: device?.name ?? "Scoot"
@@ -119,9 +121,12 @@ import SwiftUI
         }
     }
     var canWrite: Bool { place != nil && storage?.writable == true }
-    var canEditFolder: Bool { screen == .files && canWrite && !showsResults && !guide.isOpen }
-    /// Something is selected where people can see it. Help covers the page but leaves the selection as it was.
-    var hasSelection: Bool { !selection.isEmpty && !guide.isOpen }
+    var canEditFolder: Bool { screen == .files && canWrite && !showsResults && !isCovered }
+    /// Help or feedback is over the page. What's under it stays as it was, but out of reach.
+    var isCovered: Bool { guide.isOpen || report.isOpen }
+    func help(_ topic: Topic) { report.close(); guide.toggle(topic) }
+    private func uncover() { guide.close(); report.close() }
+    var hasSelection: Bool { !selection.isEmpty && !isCovered }
     /// The list shows what was found on the phone, not what's in the folder.
     var showsResults: Bool { screen == .files && (!search.isEmpty || filter.isActive) && index.usable }
     /// What the current screen lists.
@@ -200,7 +205,7 @@ import SwiftUI
     // MARK: Screens
 
     func show(_ new: Screen) {
-        guide.close()
+        uncover()
         screen = new
         album = nil
         filter = Filter()
@@ -356,7 +361,7 @@ import SwiftUI
     /// Search from anywhere.
     func startSearch() {
         guard place != nil else { return }
-        guide.close()
+        uncover()
         if screen != .files { show(.files) }
         isSearching = true
     }
@@ -383,10 +388,10 @@ import SwiftUI
         load()
     }
 
-    var canGoBack: Bool { guide.isOpen || place != nil && screen != .home }
+    var canGoBack: Bool { isCovered || place != nil && screen != .home }
 
     func back() {
-        if guide.isOpen { return guide.close() }
+        if isCovered { return uncover() }
         guard canGoBack else { return }
         guard screen == .files, path.count > entry, let last = path.popLast() else { return show(.home) }
         forward.append(last)

@@ -44,7 +44,7 @@ struct Window: View {
     }
 
     private var subtitle: String {
-        guard browser.place != nil, browser.screen != .home, !browser.guide.isOpen else { return "" }
+        guard browser.place != nil, browser.screen != .home, !browser.isCovered else { return "" }
         let count = browser.shown.count
         var parts = [count == 1 ? "1 item" : "\(count.formatted()) items"]
         if !browser.selection.isEmpty { parts = ["\(browser.selection.count.formatted()) of \(parts[0]) selected"] }
@@ -54,7 +54,9 @@ struct Window: View {
     }
 
     @ViewBuilder private var content: some View {
-        if browser.guide.isOpen {
+        if browser.report.isOpen {
+            ReportPage(report: browser.report).transition(.opacity)
+        } else if browser.guide.isOpen {
             Help(guide: browser.guide).transition(.opacity)
         } else if browser.place == nil || browser.screen == .home {
             Home(browser: browser).transition(.opacity)
@@ -145,7 +147,7 @@ struct Window: View {
                     .help("Back")
             }
         }
-        if choices.count > 1, !browser.guide.isOpen {
+        if choices.count > 1, !browser.isCovered {
             ToolbarItem {
                 Menu {
                     ForEach(choices, id: \.id) { choice in
@@ -175,7 +177,7 @@ struct Window: View {
             }
             .sharedBackgroundVisibility(browser.place == nil ? .hidden : .automatic)
         }
-        if browser.canGoBack, browser.screen == .files, !browser.guide.isOpen {
+        if browser.canGoBack, browser.screen == .files, !browser.isCovered {
             ToolbarItem {
                 Menu {
                     Button("Add Files…", systemImage: "doc.badge.plus") { browser.addFiles() }

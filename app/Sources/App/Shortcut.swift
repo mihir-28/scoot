@@ -7,7 +7,7 @@ enum Shortcut: String, CaseIterable {
     case find = "Find on Phone", refresh = "Refresh", hidden = "Show Hidden Files"
     case save = "Save to Downloads", saveTo = "Save To…", backUp = "Back Up New Photos", pause = "Pause Copying"
     case add = "Add Files…", paste = "Paste Files to Phone", send = "Send over Wi-Fi…", newFolder = "New Folder", delete = "Delete…"
-    case help = "Scoot Help", shortcuts = "Keyboard Shortcuts"
+    case help = "Scoot Help", shortcuts = "Keyboard Shortcuts", feedback = "Send Feedback…"
 
     var key: KeyEquivalent {
         switch self {
@@ -31,12 +31,13 @@ enum Shortcut: String, CaseIterable {
         case .delete: .delete
         case .help: "?"
         case .shortcuts: "/"
+        case .feedback: "i"
         }
     }
 
     var modifiers: EventModifiers {
         switch self {
-        case .hidden, .saveTo, .pause, .send, .newFolder: [.command, .shift]
+        case .hidden, .saveTo, .pause, .send, .newFolder, .feedback: [.command, .shift]
         case .paste: [.command, .option]
         default: .command
         }
@@ -73,6 +74,7 @@ enum Shortcut: String, CaseIterable {
         case .send: "Send files to a phone over Wi-Fi"
         case .newFolder: "New folder on the phone"
         case .delete: "Delete from the phone"
+        case .feedback: "Report a problem or an idea"
         default: rawValue
         }
     }
@@ -91,7 +93,7 @@ enum Shortcut: String, CaseIterable {
         ]),
         Section(title: "Copy to the Mac", rows: rows(.save, .saveTo, .backUp, .pause)),
         Section(title: "Change the phone", rows: rows(.add, .paste, .send, .newFolder) + [Row(caps: ["Return"], text: "Rename, in All Files")] + rows(.delete)),
-        Section(title: "Scoot", rows: [Row(caps: ["⌘", ","], text: "Settings")] + rows(.help, .shortcuts)),
+        Section(title: "Scoot", rows: [Row(caps: ["⌘", ","], text: "Settings")] + rows(.help, .shortcuts, .feedback)),
     ]
 }
 

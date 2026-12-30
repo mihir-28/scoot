@@ -35,7 +35,7 @@ struct Commands: SwiftUI.Commands {
             Button("Send over Wi-Fi…") { browser.wireless.chooseAndSend() }
                 .keys(.send)
             Button("Add Files…") { browser.addFiles() }
-                .keys(.add).disabled(!browser.canWrite || browser.guide.isOpen)
+                .keys(.add).disabled(!browser.canWrite || browser.isCovered)
             Divider()
             Button("Back Up New Photos") { browser.backUp() }
                 .keys(.backUp).disabled(browser.place == nil || browser.backingUp || browser.backup.fresh.isEmpty)
@@ -57,7 +57,7 @@ struct Commands: SwiftUI.Commands {
         }
         CommandGroup(after: .pasteboard) {
             Button("Paste Files to Phone") { browser.paste() }
-                .keys(.paste).disabled(!browser.canWrite || browser.guide.isOpen)
+                .keys(.paste).disabled(!browser.canWrite || browser.isCovered)
         }
         CommandGroup(before: .toolbar) {
             Toggle("Show Hidden Files", isOn: $browser.showHidden)
@@ -67,8 +67,10 @@ struct Commands: SwiftUI.Commands {
             Divider()
         }
         CommandGroup(replacing: .help) {
-            Button("Scoot Help") { browser.guide.toggle(.connect) }.keys(.help)
-            Button("Keyboard Shortcuts") { browser.guide.toggle(.shortcuts) }.keys(.shortcuts)
+            Button("Scoot Help") { browser.help(.connect) }.keys(.help)
+            Button("Keyboard Shortcuts") { browser.help(.shortcuts) }.keys(.shortcuts)
+            Divider()
+            Button("Send Feedback…") { Task { await browser.giveFeedback(from: NSApp.mainWindow) } }.keys(.feedback)
         }
         CommandMenu("Go") {
             Button("Home") { browser.show(.home) }.keys(.home).disabled(!browser.canGoBack)
@@ -77,7 +79,7 @@ struct Commands: SwiftUI.Commands {
             Button("All Files") { browser.show(.files) }.keys(.allFiles).disabled(browser.place == nil)
             Divider()
             Button("Back") { browser.back() }.keys(.back).disabled(!browser.canGoBack)
-            Button("Forward") { browser.goForward() }.keys(.forward).disabled(browser.forward.isEmpty || browser.guide.isOpen)
+            Button("Forward") { browser.goForward() }.keys(.forward).disabled(browser.forward.isEmpty || browser.isCovered)
             Button("Enclosing Folder") { browser.back() }
                 .keys(.up).disabled(!browser.canGoBack)
             Button("Open") { if let item = browser.selected.first { browser.open(item) } }

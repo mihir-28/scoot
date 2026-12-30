@@ -127,6 +127,85 @@ func findsThings() async throws {
     check(all == 60_000 && Date().timeIntervalSince(again) < 1, "and filtered in \(Int(Date().timeIntervalSince(again) * 1000)) ms")
 }
 
+/// Answers in place of the relay.
+nonisolated final class PretendRelay: URLProtocol {
+    nonisolated(unsafe) static var bodies: [Data] = [], status = 201, answer = "{\"number\":12,\"url\":\"https://github.com/x/y/issues/12\"}"
+    override static func canInit(with request: URLRequest) -> Bool { request.url?.host() == "relay.test" }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        var body = request.httpBody ?? Data()
+        if let stream = request.httpBodyStream {
+            stream.open()
+            var piece = [UInt8](repeating: 0, count: 65536)
+            while case let n = stream.read(&piece, maxLength: piece.count), n > 0 { body.append(contentsOf: piece[..<n]) }
+        }
+        Self.bodies.append(body)
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: Self.status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(Self.answer.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+/// Reports leave with what was agreed to, once, and nothing typed is lost.
+func reports() async {
+    URLProtocol.registerClass(PretendRelay.self)
+    func field(_ body: Data, _ name: String) -> String? {
+        guard let from = body.range(of: Data("\"\(name)\":\"".utf8)), let to = body[from.upperBound...].firstIndex(of: UInt8(ascii: "\"")) else { return nil }
+        return String(decoding: body[from.upperBound..<to], as: UTF8.self)
+    }
+    let report = Report(), picture = Data([0xFF, 0xD8, 0xFF]) + randomData(5000) + Data([0xFF, 0xD9])
+    report.relay = URL(string: "https://relay.test/report")
+    report.open(picture, phone: "Pixel 9 Pro")
+    report.title = "  "; report.what = "x"
+    check(!report.canSend, "an empty report can't be sent")
+    report.title = "It broke"; report.what = "I clicked é."
+    check(!report.canSend, "nor a problem that doesn't say what it's about")
+    report.area = .backup
+    PretendRelay.status = 502; PretendRelay.answer = "{\"message\":\"Later.\"}"
+    await report.send()
+    check(report.stage == .failed("Later.") && report.title == "It broke" && report.canSend, "when it can't be sent it says why, and keeps what was written")
+    PretendRelay.status = 201; PretendRelay.answer = "{\"number\":12,\"url\":\"https://evil.test/12\"}"
+    await report.send()
+    check(report.stage != .sent(12, URL(string: "https://evil.test/12")!), "only a link to GitHub is taken for an answer")
+    PretendRelay.answer = "{\"number\":12,\"url\":\"https://github.com/x/y/issues/12\"}"
+    await report.send()
+    check(report.stage == .sent(12, URL(string: "https://github.com/x/y/issues/12")!), "then it goes through")
+    let bodies = PretendRelay.bodies
+    check(Set(bodies.map { field($0, "id") }).count == 1 && field(bodies[0], "phone") == "Pixel 9 Pro" && field(bodies[0], "what") == "I clicked é.", "as the same report each time, so it can't be sent twice")
+    check(bodies.allSatisfy { $0.range(of: picture) == nil }, "without the picture, unless it was asked for")
+    report.open(picture, phone: nil)
+    check(report.stage == .writing && report.title.isEmpty && !report.addsShot, "the next one starts empty")
+    report.kind = .idea; report.title = "Again"; report.what = "Look"; report.addsShot = true
+    report.close(); report.open(picture, phone: nil)
+    check(report.title == "Again" && report.kind == .idea, "and closing the page loses nothing")
+    await report.send()
+    check(PretendRelay.bodies.last!.range(of: picture) != nil && field(PretendRelay.bodies.last!, "id") != field(bodies[0], "id"), "with the picture when it was asked for")
+    check(field(PretendRelay.bodies.last!, "email") == nil, "without an email unless there is one")
+    // Hiding part of a picture changes the picture itself.
+    let canvas = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 200, pixelsHigh: 100, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    for x in 0..<200 { for y in 0..<100 { canvas.setColor(.white, atX: x, y: y) } }
+    let white = canvas.representation(using: .jpeg, properties: [:])!
+    func shade(_ x: Int, _ y: Int) -> CGFloat { NSBitmapImageRep(data: report.shot!)!.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!.brightnessComponent }
+    report.open(white, phone: nil)
+    let drag = Report.part(from: CGPoint(x: 90, y: 40), to: CGPoint(x: -20, y: 10), in: CGSize(width: 200, height: 100))!
+    check(abs(drag.minX) < 1e-9 && abs(drag.minY - 0.1) < 1e-9 && abs(drag.maxX - 0.45) < 1e-9 && abs(drag.maxY - 0.4) < 1e-9 && Report.part(from: .zero, to: CGPoint(x: 90, y: 1), in: CGSize(width: 200, height: 100)) == nil, "a drag in any direction covers what it crossed")
+    report.addsShot = true; report.covers = [drag]
+    check(shade(10, 20) < 0.05 && shade(80, 30) < 0.05 && shade(150, 20) > 0.95 && shade(10, 80) > 0.95, "what's covered is black, and nothing else is")
+    let covered = report.shot!
+    report.close(); report.open(white, phone: nil)
+    check(report.shot == covered, "and stays covered when the page is opened again")
+    report.kind = .idea; report.title = "Hide"; report.what = "This"
+    report.email = "someone@mail"
+    check(!report.canSend, "a mistyped email is caught")
+    report.email = " someone@mail.test "
+    await report.send()
+    check(field(PretendRelay.bodies.last!, "email") == "someone@mail.test" && PretendRelay.bodies.last!.range(of: covered) != nil && PretendRelay.bodies.last!.range(of: white) == nil, "only the covered picture is sent")
+    report.open(white, phone: nil)
+    check(report.email.isEmpty && report.covers.isEmpty && !report.addsShot, "and nothing is left for the next one")
+    check(field(bodies[0], "kind") == "problem" && field(bodies[0], "area") == "backup" && field(PretendRelay.bodies.last!, "area") == nil && field(PretendRelay.bodies.last!, "kind") == "idea", "an idea says it is one")
+}
+
 /// An update is only installed when everything about it is right.
 func updates() async throws {
     check(Updater.isNewer("0.10", than: "0.9") && Updater.isNewer("1.0", than: "0.9.9") && !Updater.isNewer("0.7.0", than: "0.7") && !Updater.isNewer("0.6", than: "0.7"), "knows which version is newer")
@@ -319,6 +398,7 @@ func run() async throws {
     smallThings()
     try await findsThings()
     try await updates()
+    await reports()
     try files.createDirectory(at: phone.appending(path: "DCIM/Best"), withIntermediateDirectories: true)
     try files.createDirectory(at: mac.appending(path: "Album"), withIntermediateDirectories: true)
     try "one".write(to: phone.appending(path: "one.txt"), atomically: false, encoding: .utf8)
@@ -483,6 +563,10 @@ func run() async throws {
     browser.guide.toggle(.connect); browser.startSearch()
     check(!browser.guide.isOpen && browser.isSearching, "searching leaves help")
     browser.isSearching = false; browser.selection = []
+    browser.help(.search); await browser.giveFeedback(from: nil)
+    check(browser.report.isOpen && !browser.guide.isOpen && browser.canGoBack, "a problem can be reported from any page, help included")
+    browser.back()
+    check(!browser.isCovered && browser.screen == .files, "and back returns there too")
 
     // Pick photos by their circles, with no keys held.
     browser.show(.photos)

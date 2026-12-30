@@ -102,6 +102,7 @@ Narrow it down by kind, size or date, or use those alone to find the biggest fil
 - **No half-finished files.** A file gets its name only once all of it has arrived.
 - **Files over 4 GB** work.
 - **Keep browsing** while something is copying, or **pause** it and let a quicker copy go first.
+- **Tell us from inside the app** what's wrong or missing, with ⇧⌘I. No account needed.
 - **Updates itself** when you say so. Scoot looks for a new version whenever you open it.
 - **Open by itself** when you plug in a phone, if you turn that on.
 - **Light and dark**, with an icon that follows your Mac's icon style: light, dark, clear or tinted. VoiceOver labels, and respect for Reduce Motion and Reduce Transparency.

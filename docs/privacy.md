@@ -9,6 +9,11 @@ Scoot has no account, no ads and no tracking. This page lists what it connects t
 | The phone, over USB | While Scoot is open | Requests for files, and the files you copy to it |
 | Phones on your Wi-Fi | While Scoot is open, if receiving is on, or when you send | The name in Settings, so phones can find the Mac, and the files you send |
 | GitHub | When you open Scoot or come back to it, at most once an hour, when you check by hand or read what's new, and when you update | A request for the latest version or the list of them, and for the download if you accept it |
+| Scoot's own relay, on Cloudflare | When you send feedback | What you wrote, the versions of Scoot and macOS, the phone's name as Scoot shows it, and, only if you add them, a picture of Scoot's window and your email |
+
+**Feedback becomes a public issue on GitHub**, picture included. Your email isn't part of it: the relay keeps it for a year, and only
+Scoot's maker can look it up. Parts of the picture you hide are painted over before it leaves the Mac. To keep out floods, the relay
+counts reports for each address in a scrambled form that changes every day.
 
 GitHub sees your IP address, as any website does. Nothing about you, your phone or your files is included. Turn the
 automatic check off in **Settings**.

@@ -103,7 +103,7 @@ enum Topic: String, CaseIterable {
             ## Something in Android/data is missing
             Android hides most of that folder from every app that connects over USB.
             ## Still stuck?
-            [Tell us what happened](https://github.com/mihir-28/scoot/issues), and include the phone’s model.
+            Choose **Help > Send Feedback…** (⇧⌘I) from any page. You don’t need an account.
             """
         }
     }

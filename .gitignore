@@ -1,3 +1,5 @@
 build.noindex/
 engine/target/
 .DS_Store
+relay/.wrangler/
+*.pem
