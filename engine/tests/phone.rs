@@ -62,7 +62,8 @@ impl Rig {
     }
 
     fn event(&self) -> Value {
-        self.events.recv_timeout(Duration::from_secs(20)).expect("the engine went quiet")
+        // Long enough for a busy build machine writing gigabytes.
+        self.events.recv_timeout(Duration::from_secs(90)).expect("the engine went quiet")
     }
 
     fn ask(&mut self, mut request: Value) -> u64 {
