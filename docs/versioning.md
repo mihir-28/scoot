@@ -1,12 +1,12 @@
 # How versions are numbered
 
-Every new feature adds one to the version. Versions look like `0.13`, or `0.13.1` for a fix.
+Every new feature adds one to the version. Versions look like `0.13`, or `0.13.3` after fixes.
 
 | What changed since the last release | Version | Example |
 |---|---|---|
 | New features | Add one to the second number for each feature | Six features after `0.7` make `0.13` |
-| Only fixes | Add one to the third number | `0.13`, then `0.13.1` |
-| Features and fixes | Count the features only, and drop the third number | `0.13.1` and two features make `0.15` |
+| Only fixes | Add one to the third number for each fix | Three fixes after `0.13` make `0.13.3` |
+| Features and fixes | Count the features only, and drop the third number | `0.13.3` and two features make `0.15` |
 | Only docs, tests, workflows or tidying | No release | |
 
 - **A feature** is something people can do that they couldn't before, and would be a line of its own in the release notes. An
@@ -19,10 +19,11 @@ Every new feature adds one to the version. Versions look like `0.13`, or `0.13.1
 
 ## So far
 
-| Version | New features |
+| Version | What's new |
 |---|---|
 | `0.3` | The first release: browsing, backup, and Quick Share over Wi-Fi |
 | `0.7` | Four: pausing, searching the whole phone, folder sizes, updates inside the app |
 | `0.13` | Six: skipping what's there, backing up any folder, search filters, the list of copies, moving to the Mac, carrying on after the cable comes out |
+| `0.13.3` | Three fixes: looking for updates on every opening, offering them on every page, reading what's new inside the app |
 
 To publish one, see [Releasing a new version](releasing.md).
