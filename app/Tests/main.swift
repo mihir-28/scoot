@@ -468,6 +468,22 @@ func run() async throws {
     browser.back()
     check(!browser.filter.isActive, "and so does going back")
 
+    // Help covers the page, keeps your place, and leaves nothing hidden to delete by accident.
+    let was = (browser.screen, browser.path)
+    browser.selection = Set(browser.items.map(\.id))
+    let chosen = browser.selection
+    browser.guide.toggle(.shortcuts)
+    check(browser.guide.isOpen && browser.canGoBack && !browser.hasSelection && !browser.canEditFolder, "help opens over the page, out of reach of what's under it")
+    browser.back()
+    check(!browser.guide.isOpen && browser.screen == was.0 && browser.path == was.1 && browser.selection == chosen && browser.hasSelection, "and back returns to the same place, with the same selection")
+    browser.guide.toggle(.connect); browser.guide.toggle(.shortcuts)
+    check(browser.guide.isOpen && browser.guide.topic == .shortcuts, "one page of help leads to another")
+    browser.guide.toggle(.shortcuts)
+    check(!browser.guide.isOpen, "and asking twice closes it")
+    browser.guide.toggle(.connect); browser.startSearch()
+    check(!browser.guide.isOpen && browser.isSearching, "searching leaves help")
+    browser.isSearching = false; browser.selection = []
+
     // Pick photos by their circles, with no keys held.
     browser.show(.photos)
     let coordinator = PhotoGrid.Coordinator(browser)

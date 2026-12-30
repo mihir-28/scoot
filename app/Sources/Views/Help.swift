@@ -1,31 +1,31 @@
 import SwiftUI
 
-/// How to use Scoot, in its own window, so it can stay open beside the main one.
+/// How to use Scoot. A page like the others, so Back returns to whatever was there before.
 struct Help: View {
-    static let window = "help"
     @Bindable var guide: Guide
 
     var body: some View {
-        NavigationSplitView {
+        HStack(spacing: 0) {
             List(Topic.allCases, id: \.self, selection: $guide.topic) { Label($0.rawValue, systemImage: $0.symbol) }
-                .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 260)
-        } detail: {
+                .listStyle(.sidebar)
+                .scrollContentBackground(.hidden)
+                .frame(width: 196)
+            Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(topic.rawValue).font(.system(size: 26, weight: .bold)).padding(.bottom, 6).accessibilityAddTraits(.isHeader)
                     if topic == .shortcuts { Keys() } else { Prose(blocks: Notes.blocks(topic.text)).textSelection(.enabled) }
                 }
                 .frame(maxWidth: topic == .shortcuts ? 720 : 560, alignment: .leading)
-                .padding(28)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 22)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             // Each topic starts at its top.
             .id(topic)
-            .navigationTitle(topic.rawValue)
-            // The page says it already.
-            .toolbar(removing: .title)
         }
-        .frame(minWidth: 680, minHeight: 440)
+        // Esc leaves, wherever the focus is.
+        .background { Button("Close Help") { guide.close() }.keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
     }
 
     private var topic: Topic { guide.topic ?? .connect }
@@ -38,8 +38,8 @@ private struct Keys: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .top, spacing: 20) {
-                column([all[0], all[1], all[5]]).frame(minWidth: 280, maxWidth: .infinity, alignment: .leading)
-                column([all[2], all[3], all[4]]).frame(minWidth: 280, maxWidth: .infinity, alignment: .leading)
+                column([all[0], all[1], all[5]]).frame(minWidth: 270, maxWidth: .infinity, alignment: .leading)
+                column([all[2], all[3], all[4]]).frame(minWidth: 270, maxWidth: .infinity, alignment: .leading)
             }
             column(all)
         }

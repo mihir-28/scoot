@@ -1,7 +1,18 @@
 import Foundation
 
-/// Which page of Help is open. The menus choose it too.
-@Observable final class Guide { var topic: Topic? = .connect }
+/// Whether Help covers the page, and which topic it's on.
+@Observable final class Guide {
+    var topic: Topic? = .connect
+    private(set) var isOpen = false
+
+    /// From the menus, where choosing the same thing again puts it away.
+    func toggle(_ new: Topic) {
+        if isOpen, topic == new { return close() }
+        topic = new
+        isOpen = true
+    }
+    func close() { isOpen = false }
+}
 
 /// The pages of Help, and what they say.
 enum Topic: String, CaseIterable {

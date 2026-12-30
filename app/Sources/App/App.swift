@@ -13,21 +13,13 @@ struct Scoot: App {
     var body: some Scene {
         SwiftUI.Window("Scoot", id: "main") { Window(browser: delegate.browser) }
             .defaultSize(width: 880, height: 660)
-            .commands { Commands(browser: delegate.browser, guide: delegate.guide) }
-        SwiftUI.Window("Scoot Help", id: Help.window) { Help(guide: delegate.guide) }
-            .defaultSize(width: 960, height: 710)
-            // Its place is in the Help menu, and it shouldn't open by itself.
-            .commandsRemoved()
-            .defaultLaunchBehavior(.suppressed)
-            .restorationBehavior(.disabled)
+            .commands { Commands(browser: delegate.browser) }
         Settings { SettingsView(browser: delegate.browser) }
     }
 }
 
 struct Commands: SwiftUI.Commands {
     @Bindable var browser: Browser
-    let guide: Guide
-    @Environment(\.openWindow) private var openWindow
 
     var body: some SwiftUI.Commands {
         CommandGroup(after: .appInfo) {
@@ -43,7 +35,7 @@ struct Commands: SwiftUI.Commands {
             Button("Send over Wi-Fi…") { browser.wireless.chooseAndSend() }
                 .keys(.send)
             Button("Add Files…") { browser.addFiles() }
-                .keys(.add).disabled(!browser.canWrite)
+                .keys(.add).disabled(!browser.canWrite || browser.guide.isOpen)
             Divider()
             Button("Back Up New Photos") { browser.backUp() }
                 .keys(.backUp).disabled(browser.place == nil || browser.backingUp || browser.backup.fresh.isEmpty)
@@ -52,20 +44,20 @@ struct Commands: SwiftUI.Commands {
                 .keys(.pause).disabled(browser.current?.canPause != true)
             Divider()
             Button("Save to Downloads") { browser.saveToDownloads() }
-                .keys(.save).disabled(browser.selection.isEmpty)
+                .keys(.save).disabled(!browser.hasSelection)
             Button("Save To…") { browser.saveToFolder() }
-                .keys(.saveTo).disabled(browser.selection.isEmpty)
-            Button("Move to Mac…") { browser.moveToFolder() }.disabled(browser.selection.isEmpty || !browser.canWrite)
+                .keys(.saveTo).disabled(!browser.hasSelection)
+            Button("Move to Mac…") { browser.moveToFolder() }.disabled(!browser.hasSelection || !browser.canWrite)
             Divider()
             Button("Delete…") { browser.confirmingDelete = browser.selected }
-                .keys(.delete).disabled(browser.selection.isEmpty || !browser.canWrite)
+                .keys(.delete).disabled(!browser.hasSelection || !browser.canWrite)
         }
         CommandGroup(replacing: .textEditing) {
             Button("Find on Phone") { browser.startSearch() }.keys(.find).disabled(browser.place == nil)
         }
         CommandGroup(after: .pasteboard) {
             Button("Paste Files to Phone") { browser.paste() }
-                .keys(.paste).disabled(!browser.canWrite)
+                .keys(.paste).disabled(!browser.canWrite || browser.guide.isOpen)
         }
         CommandGroup(before: .toolbar) {
             Toggle("Show Hidden Files", isOn: $browser.showHidden)
@@ -75,8 +67,8 @@ struct Commands: SwiftUI.Commands {
             Divider()
         }
         CommandGroup(replacing: .help) {
-            Button("Scoot Help") { if guide.topic == .shortcuts { guide.topic = .connect }; openWindow(id: Help.window) }.keys(.help)
-            Button("Keyboard Shortcuts") { guide.topic = .shortcuts; openWindow(id: Help.window) }.keys(.shortcuts)
+            Button("Scoot Help") { browser.guide.toggle(.connect) }.keys(.help)
+            Button("Keyboard Shortcuts") { browser.guide.toggle(.shortcuts) }.keys(.shortcuts)
         }
         CommandMenu("Go") {
             Button("Home") { browser.show(.home) }.keys(.home).disabled(!browser.canGoBack)
@@ -85,18 +77,17 @@ struct Commands: SwiftUI.Commands {
             Button("All Files") { browser.show(.files) }.keys(.allFiles).disabled(browser.place == nil)
             Divider()
             Button("Back") { browser.back() }.keys(.back).disabled(!browser.canGoBack)
-            Button("Forward") { browser.goForward() }.keys(.forward).disabled(browser.forward.isEmpty)
+            Button("Forward") { browser.goForward() }.keys(.forward).disabled(browser.forward.isEmpty || browser.guide.isOpen)
             Button("Enclosing Folder") { browser.back() }
                 .keys(.up).disabled(!browser.canGoBack)
             Button("Open") { if let item = browser.selected.first { browser.open(item) } }
-                .keys(.open).disabled(browser.selection.count != 1)
+                .keys(.open).disabled(browser.selection.count != 1 || !browser.hasSelection)
         }
     }
 }
 
 final class Delegate: NSObject, NSApplicationDelegate {
     let browser = Browser()
-    let guide = Guide()
 
     func applicationDidFinishLaunching(_ note: Notification) { browser.wireless.start(); browser.updater.look() }
 

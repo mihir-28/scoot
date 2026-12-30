@@ -17,7 +17,8 @@ struct TransferToast: View {
     }
     /// Clear of the album tabs and column titles, which stay useful while copying.
     private var top: CGFloat {
-        switch browser.place == nil ? .home : browser.screen {
+        if browser.guide.isOpen { return 8 }
+        return switch browser.place == nil ? .home : browser.screen {
         case .home: -8
         case .files: 36
         case .photos, .videos: (browser.albums[browser.screen]?.count ?? 0) > 1 ? 48 : 8

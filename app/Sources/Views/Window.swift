@@ -8,10 +8,11 @@ struct Window: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 if browser.place != nil, browser.device?.photosOnly == true { PhotosOnlyNote() }
             }
-            .frame(minWidth: 780, minHeight: 560)
             // Before the selection bar, so it sits above that rather than under it.
             .overlay(alignment: .bottomTrailing) { UpdateOffer(updater: browser.updater, busy: !browser.active.isEmpty) }
             .safeAreaInset(edge: .bottom, spacing: 0) { SelectionBar(browser: browser) }
+            // Around the selection bar as well, or the window would grow whenever something is selected.
+            .frame(minWidth: 780, minHeight: 560)
             // Laid over the window, so nothing moves when it comes and goes.
             .overlay(alignment: .topTrailing) { TransferToast(browser: browser) }
             .navigationTitle(browser.title)
@@ -43,7 +44,7 @@ struct Window: View {
     }
 
     private var subtitle: String {
-        guard browser.place != nil, browser.screen != .home else { return "" }
+        guard browser.place != nil, browser.screen != .home, !browser.guide.isOpen else { return "" }
         let count = browser.shown.count
         var parts = [count == 1 ? "1 item" : "\(count.formatted()) items"]
         if !browser.selection.isEmpty { parts = ["\(browser.selection.count.formatted()) of \(parts[0]) selected"] }
@@ -53,7 +54,9 @@ struct Window: View {
     }
 
     @ViewBuilder private var content: some View {
-        if browser.place == nil || browser.screen == .home {
+        if browser.guide.isOpen {
+            Help(guide: browser.guide).transition(.opacity)
+        } else if browser.place == nil || browser.screen == .home {
             Home(browser: browser).transition(.opacity)
         } else if browser.screen == .files {
             FileTable(browser: browser)
@@ -142,7 +145,7 @@ struct Window: View {
                     .help("Back")
             }
         }
-        if choices.count > 1 {
+        if choices.count > 1, !browser.guide.isOpen {
             ToolbarItem {
                 Menu {
                     ForEach(choices, id: \.id) { choice in
@@ -172,7 +175,7 @@ struct Window: View {
             }
             .sharedBackgroundVisibility(browser.place == nil ? .hidden : .automatic)
         }
-        if browser.canGoBack, browser.screen == .files {
+        if browser.canGoBack, browser.screen == .files, !browser.guide.isOpen {
             ToolbarItem {
                 Menu {
                     Button("Add Files…", systemImage: "doc.badge.plus") { browser.addFiles() }

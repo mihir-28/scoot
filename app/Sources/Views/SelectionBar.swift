@@ -4,7 +4,7 @@ import SwiftUI
 struct SelectionBar: View {
     let browser: Browser
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var showing: Bool { browser.canGoBack && !browser.selection.isEmpty }
+    private var showing: Bool { browser.canGoBack && browser.hasSelection }
 
     var body: some View {
         ZStack {

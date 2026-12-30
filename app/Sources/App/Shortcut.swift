@@ -72,7 +72,7 @@ enum Shortcut: String, CaseIterable {
         case .paste: "Paste files copied in Finder"
         case .send: "Send files to a phone over Wi-Fi"
         case .newFolder: "New folder on the phone"
-        case .delete: "Delete from the phone, after asking"
+        case .delete: "Delete from the phone"
         default: rawValue
         }
     }
