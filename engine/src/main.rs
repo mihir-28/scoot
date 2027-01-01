@@ -46,6 +46,7 @@ enum What {
     Put { storage: u64, parent: Option<u64>, paths: Vec<PathBuf>, #[serde(default)] skip: bool },
     Mkdir { storage: u64, parent: Option<u64>, name: String },
     Rename { storage: u64, parent: Option<u64>, item: u64, name: String },
+    RenameAll { storage: u64, items: Vec<files::NewName> },
     Delete { storage: u64, items: Vec<u64> },
 }
 
@@ -102,6 +103,7 @@ async fn run(hub: &Arc<Hub>, req: &Request, cancel: &Cancel) -> Res<Value> {
         What::Rename { storage, parent, item, name } => {
             files::rename(s, *storage, *parent, *item, name, cancel).await
         }
+        What::RenameAll { storage, items } => files::rename_all(hub, s, req.id, *storage, items, cancel).await,
         What::Delete { storage, items } => files::delete(s, *storage, items, cancel).await,
     };
     drop(browsing);

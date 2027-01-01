@@ -71,6 +71,10 @@ import SwiftUI
     var confirmingDelete: [Item] = []
     /// Set to start typing a name for this item in the list.
     var renaming: Int?
+    /// Files to be renamed together, while that's being decided, and how far it has got.
+    var batch: [Item] = []
+    var batchDone = 0
+    var batchTask: Task<Void, Never>?
     var showHidden = UserDefaults.standard.object(forKey: "showHidden") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showHidden, forKey: "showHidden"); find() }
     }
@@ -514,8 +518,10 @@ import SwiftUI
         if let i = items.firstIndex(where: { $0.id == item.id }) { items[i].name = name }
         // Something found by searching is usually in another folder.
         let parent = item.parent.map { $0 == Index.top ? nil : $0 } ?? place.folder
+        let folder = folder(of: item), phone = device?.name ?? ""
         edit("rename", ["item": item.id, "name": name, "parent": parent as Any? ?? NSNull()]) { [weak self] outcome in
             guard let self else { return }
+            if !item.folder { backup.renamed(item, to: outcome.name ?? name, in: folder, phone: phone) }
             index.rename(item, to: outcome.name ?? name)
             cache[Place(device: place.device, storage: place.storage, folder: parent)] = nil
             find()

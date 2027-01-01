@@ -40,7 +40,7 @@ The two talk in **JSON, one message per line**: requests on the engine's stdin, 
 | `walk` | Reads every folder on the phone, for searching and folder sizes, and says which ones it couldn't read |
 | `thumb` | Gets a preview. For a video, reads only its index and first moments |
 | `get`, `put` | Copy to the Mac and to the phone, with `progress`, and `saved` for each file that lands |
-| `mkdir`, `rename`, `delete` | Change things on the phone |
+| `mkdir`, `rename`, `rename_all`, `delete` | Change things on the phone |
 
 The engine also announces every phone it sees and its state: `connecting`, `ready`, `needs_file_transfer`, `needs_unlock`,
 `busy` or `failed`.

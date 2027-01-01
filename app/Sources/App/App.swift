@@ -48,6 +48,7 @@ struct Commands: SwiftUI.Commands {
             Button("Save To…") { browser.saveToFolder() }
                 .keys(.saveTo).disabled(!browser.hasSelection)
             Button("Move to Mac…") { browser.moveToFolder() }.disabled(!browser.hasSelection || !browser.canWrite)
+            Button("Rename Files…") { browser.startRenaming() }.disabled(browser.renameable.count < 2)
             Divider()
             Button("Delete…") { browser.confirmingDelete = browser.selected }
                 .keys(.delete).disabled(!browser.hasSelection || !browser.canWrite)

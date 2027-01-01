@@ -106,6 +106,7 @@ big, then move it to the Mac or delete it. Draw it as blocks, bubbles, rings or 
 
 - **Never overwrites.** Copy a folder again and Scoot can skip what's there, or keep both: a second `photo.jpg` becomes `photo 2.jpg`.
 - **Move to Mac** frees up the phone: each file is deleted from it only once it's safely on the Mac.
+- **Rename many files at once.** `IMG_2043.jpg` and the rest become `Goa 2024 001.jpg`, and you see every name before anything changes.
 - **No half-finished files.** A file gets its name only once all of it has arrived.
 - **Files over 4 GB** work.
 - **Keep browsing** while something is copying, or **pause** it and let a quicker copy go first.

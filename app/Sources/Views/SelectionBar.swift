@@ -34,6 +34,9 @@ struct SelectionBar: View {
             if items.count == 1, let item = items.first {
                 action(item.folder ? "Open" : "Quick Look", item.folder ? "arrow.right.circle" : "eye", item.folder ? "Open this folder" : "Look at it without saving (Space)") { browser.open(item) }
             }
+            if browser.renameable.count > 1 {
+                action("Rename", "pencil", "Give these files new names") { browser.startRenaming() }
+            }
             if browser.canWrite {
                 action("Delete", "trash", "Delete from the phone") { browser.confirmingDelete = items }
             }

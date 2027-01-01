@@ -304,6 +304,8 @@ extension Browser {
             add("Move to Mac…", "arrow.right.doc.on.clipboard") { self.moveToFolder() }
             menu.addItem(.separator())
             if chosen.count == 1, let rename { add("Rename", "pencil", rename) }
+            let several = renameable.count
+            if several > 1 { add("Rename \(several.formatted()) Files…", "pencil") { self.startRenaming() } }
             add("Delete…", "trash") { self.confirmingDelete = chosen }
         } else if canEditFolder {
             add("New Folder", "folder.badge.plus") { self.newFolder() }

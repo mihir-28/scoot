@@ -393,6 +393,36 @@ fn makes_renames_and_deletes() {
 }
 
 #[test]
+fn renames_many_without_landing_on_another_file() {
+    let mut rig = Rig::new(|p| {
+        fs::create_dir(p.join("Trip")).unwrap();
+        for name in ["1.jpg", "2.jpg", "3.jpg", "Taken.jpg", "x.jpg", "Trip/1.jpg"] {
+            fs::write(p.join(name), name).unwrap();
+        }
+    });
+    let id = |rig: &mut Rig, name: &str| rig.find(name);
+    let (one, two, three, x) = (id(&mut rig, "1.jpg"), id(&mut rig, "2.jpg"), id(&mut rig, "3.jpg"), id(&mut rig, "x.jpg"));
+    let trip = rig.find("Trip");
+    let inner = rig.list(Some(trip))[0]["id"].as_u64().unwrap();
+    // Each wants the name of the next one. One wants a name that's taken, and one isn't what the Mac thinks it is.
+    let items = json!([
+        {"id": one, "was": "1.jpg", "name": "2.jpg"}, {"id": two, "was": "2.jpg", "name": "3.jpg"}, {"id": three, "was": "3.jpg", "name": "4?.jpg"},
+        {"id": x, "was": "x.jpg", "name": "TAKEN.jpg"}, {"id": inner, "was": "other.jpg", "name": "y.jpg"}, {"id": 999_999, "was": "gone.jpg", "name": "z.jpg"},
+    ]);
+    let ask = rig.ask(json!({"cmd": "rename_all", "items": items}));
+    let (answer, events) = rig.answer(ask);
+    assert_eq!((&answer["result"]["copied"], answer["result"]["failed"].as_array().unwrap().len()), (&json!(3), 3), "{answer}");
+    let saved: Vec<_> = events.iter().filter(|e| e["type"] == "saved").map(|e| e["item"].as_u64().unwrap()).collect();
+    assert_eq!(saved, [three, two, one]);
+    let read = |name: &str| fs::read_to_string(rig.phone.path().join(name)).unwrap();
+    assert_eq!([read("2.jpg"), read("3.jpg"), read("4_.jpg"), read("Taken.jpg"), read("x.jpg"), read("Trip/1.jpg")], ["1.jpg", "2.jpg", "3.jpg", "Taken.jpg", "x.jpg", "Trip/1.jpg"]);
+    // Two that want each other's names stay as they are.
+    let items = json!([{"id": one, "was": "2.jpg", "name": "3.jpg"}, {"id": two, "was": "3.jpg", "name": "2.jpg"}]);
+    let result = rig.done(json!({"cmd": "rename_all", "items": items}));
+    assert_eq!((&result["copied"], result["failed"].as_array().unwrap().len()), (&json!(0), 2), "{result}");
+}
+
+#[test]
 fn finds_photos_wherever_they_are_and_makes_previews() {
     let mut rig = Rig::new(|p| {
         for dir in ["DCIM/Camera", "DCIM/.thumbnails", "Pictures/Instagram", "Android/media/chat/Media/Chat Stickers", "Music"] {

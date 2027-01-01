@@ -94,6 +94,17 @@ import Foundation
 
     func contents(of folder: Int?) -> [Item]? { folders[folder ?? Self.top] }
 
+    /// The names used in these folders. Android ignores letter case, so everything is in lower case.
+    func names(in wanted: Set<String>) -> [String: Set<String>] {
+        var names: [String: Set<String>] = [:]
+        for items in folders.values {
+            guard let path = items.first?.path else { continue }
+            let folder = (Browser.mediaPath(path) ?? path).lowercased()
+            if wanted.contains(folder) { names[folder, default: []].formUnion(items.map { $0.name.lowercased() }) }
+        }
+        return names
+    }
+
     func rename(_ item: Item, to name: String) {
         guard let parent = item.parent, let i = folders[parent]?.firstIndex(where: { $0.id == item.id }) else { return }
         folders[parent]?[i].name = name

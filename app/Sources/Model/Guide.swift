@@ -53,6 +53,8 @@ enum Topic: String, CaseIterable {
             - **Move to Mac…**, in the right-click menu, deletes each file from the phone once it’s safely on the Mac.
             ## To the phone
             - Drop files on the window. On the home screen they go to the phone’s Download folder. In **All Files** they go to the folder you’re in.
+            ## Rename many files
+            Select them and click **Rename**. Number them, replace part of their names or add to them. You see every new name before anything changes.
             ## While it copies
             - Keep browsing, or pause from the note at the top right. Point at it to see the buttons.
             - Files take turns. If several are waiting, the list button shows them all, and you can choose what goes next.

@@ -24,6 +24,9 @@ struct Window: View {
             .sheet(item: .init { browser.wireless.outbox } set: { if $0 == nil { browser.wireless.closeOutbox() } }) { outbox in
                 SendSheet(outbox: outbox, wireless: browser.wireless)
             }
+            .sheet(isPresented: .init { !browser.batch.isEmpty } set: { if !$0, browser.batchTask == nil { browser.batch = [] } }) {
+                RenameSheet(browser: browser, items: browser.batch)
+            }
             // Someone sending files is waiting for an answer, so that comes first.
             .sheet(isPresented: .init { browser.updater.showingNotes && browser.wireless.request == nil } set: { browser.updater.showingNotes = $0 }) {
                 Changelog(updater: browser.updater, busy: !browser.active.isEmpty) { browser.updater.showingNotes = false }

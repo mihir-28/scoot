@@ -99,6 +99,20 @@ import SwiftUI
     /// Written as each file lands, so stopping half-way loses nothing.
     func saved(_ item: Item) { try? record?.write(contentsOf: Data((Self.key(item) + "\n").utf8)) }
 
+    /// A file that was backed up stays backed up under its new name.
+    func renamed(_ item: Item, to name: String, in folder: String, phone: String) {
+        var (old, new) = (item, item)
+        (old.path, new.path, new.name) = (folder, folder, name)
+        guard let file = home(for: phone)?.appending(path: Self.recordName), let data = try? Data(contentsOf: file),
+              String(decoding: data, as: UTF8.self).split(separator: "\n").contains(Self.key(old)[...]) else { return }
+        // A backup that's running has the list open, and writes where it left off.
+        if record != nil { return saved(new) }
+        guard let list = try? FileHandle(forWritingTo: file) else { return }
+        defer { try? list.close() }
+        _ = try? list.seekToEnd()
+        try? list.write(contentsOf: Data((Self.key(new) + "\n").utf8))
+    }
+
     func end() {
         try? record?.close()
         record = nil

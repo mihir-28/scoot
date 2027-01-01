@@ -69,6 +69,12 @@ choose **Over 1 GB** to list the biggest files on the phone. **Clear** takes the
 
 Searching covers names, not what's inside files.
 
+**To rename many files at once**, select them in All Files, Photos or Videos and click **Rename**. There are three ways: a name and a
+number (`Goa 2024 001.jpg`), replacing part of the names, or adding text before or after them. Every new name is shown before
+anything changes, and Scoot won't use one that's taken. The ending, such as `.jpg`, always stays. Photos and videos are numbered from
+the oldest, and All Files goes by the order of the list. Files that were backed up aren't copied again under their new names. You
+can stop halfway, and the files renamed by then keep their new names.
+
 **To see what takes up the space**, click the storage bar on the home screen, or press ⌘4. The bigger something
 is, the more space it takes. Click a folder to look inside and a file to select it. Right-click anything to move it to the Mac or
 delete it. Things too small to see are added up as one, which opens the list. Folders Scoot couldn't read completely are left out,

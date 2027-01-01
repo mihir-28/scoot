@@ -146,6 +146,21 @@ func drawsTheMap() {
     check(Treemap.layout([], in: whole).isEmpty && Treemap.layout([1, 2], in: .zero) == [.zero, .zero] && Treemap.shares([item(1, nil)], sizes: [:]).isEmpty, "and there may be nothing to draw")
 }
 
+/// New names for many files, and what would be wrong with them.
+func namesManyFiles() {
+    var way = Renaming()
+    way.name = "Goa: 2024"; way.start = 9
+    check(way.names(for: ["IMG_1.jpg", "b.tar.gz", "none"]) == ["Goa_ 2024 009.jpg", "Goa_ 2024 010.gz", "Goa_ 2024 011"], "files are numbered, and keep their endings")
+    check(Renaming(name: "a", start: 1).names(for: .init(repeating: "x", count: 1200)).last == "a 1200" && Renaming(name: "a").names(for: .init(repeating: "x", count: 1200)).first == "a 0001", "with as many digits as it takes")
+    way.way = .replace; way.find = "jpg"; way.with = "x"
+    check(way.names(for: ["jpg of jpg.jpg", "é.png"]) == ["x of x.jpg", "é.png"], "text is replaced, but not in the ending")
+    way.way = .add; way.before = "a "; way.after = " z"
+    check(way.names(for: ["m.jpg", ".env"]) == ["a m z.jpg", "a .env z"], "or added around the name")
+    let same = Renaming.problems(["1.jpg", "2.jpg", "3.jpg", "4.jpg"], ["2.jpg", "B.jpg", "b.jpg", "C.jpg"], folders: ["a", "a", "a", "a"], taken: ["a": ["1.jpg", "2.jpg", "3.jpg", "4.jpg", "c.jpg"]])
+    check(Set(same.keys) == [1, 2, 3], "names used twice or taken are caught, and ones being given up are not: \(same)")
+    check(Renaming.problems(["1.jpg", "1.jpg"], ["x.jpg", "x.jpg"], folders: ["a", "b"], taken: [:]).isEmpty && Renaming.problems(["1.jpg"], [".jpg"], folders: ["a"], taken: [:]).count == 1, "another folder is no trouble, and a name can’t be empty")
+}
+
 /// Answers in place of the relay.
 nonisolated final class PretendRelay: URLProtocol {
     nonisolated(unsafe) static var bodies: [Data] = [], status = 201, answer = "{\"number\":12,\"url\":\"https://github.com/x/y/issues/12\"}"
@@ -417,6 +432,7 @@ func run() async throws {
     smallThings()
     try await findsThings()
     drawsTheMap()
+    namesManyFiles()
     try await updates()
     await reports()
     try files.createDirectory(at: phone.appending(path: "DCIM/Best"), withIntermediateDirectories: true)
@@ -658,6 +674,17 @@ func run() async throws {
     browser.backUp()
     await until("the next backup finishes it") { !browser.backingUp && browser.backup.fresh.isEmpty }
     check(tree(home) == ["2026-01/long.mp4", "2026-01/same 2.jpg", "2026-01/same.jpg"], "without copying anything twice: \(tree(home))")
+    // Rename the photos together. What's backed up stays that way.
+    browser.show(.photos); browser.selection = Set(browser.photos.map(\.id))
+    browser.startRenaming()
+    check(browser.batch.map(\.size) == [20, 30, 10], "photos are counted from the oldest")
+    await until("the whole phone has been read again") { browser.index.stage == .ready }
+    check(browser.index.names(in: ["dcim/camera"])["dcim/camera"] == ["new.jpg", "same.jpg", "long.mp4"], "and the names in their folders are known")
+    browser.rename(browser.batch, to: Renaming(name: "Goa").names(for: browser.batch.map(\.name)))
+    await until("they get their new names") { browser.batch.isEmpty && !browser.gathering && Set(browser.photos.map(\.name)) == ["Goa 001.jpg", "Goa 002.jpg", "Goa 003.jpg"] }
+    check(files.fileExists(atPath: phone.appending(path: "DCIM/Camera/Goa 001.jpg").path) && files.fileExists(atPath: phone.appending(path: "Pictures/Screenshots/Goa 002.jpg").path), "each in its own folder")
+    await until("and aren’t backed up again") { browser.backup.counted && browser.backup.fresh.isEmpty }
+    browser.show(.home)
     // Folders of other things can come along, and keep their shape.
     try add("Documents/Work/plan.pdf", 70, "2026-01-07"); try add("Documents/Work/.old/scan.jpg", 80, "2026-01-07"); try add("Documents/other.txt", 5, "2026-01-07")
     browser.include("Documents/Work", true)

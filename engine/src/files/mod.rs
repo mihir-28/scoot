@@ -5,7 +5,7 @@ mod list;
 mod put;
 mod thumb;
 
-pub use edit::{delete, make_dir, rename};
+pub use edit::{NewName, delete, make_dir, rename, rename_all};
 pub use get::{Pick, get};
 pub use list::{gather, list, walk};
 pub use put::put;
