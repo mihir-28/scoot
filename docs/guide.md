@@ -6,6 +6,7 @@ The details behind the [README](../README.md): what gets backed up, how updates 
 - [Backing up](#backing-up)
 - [Files and search](#files-and-search)
 - [Copying](#copying)
+- [Synced folders](#synced-folders)
 - [Updating](#updating)
 - [Settings](#settings)
 - [Shortcuts](#shortcuts)
@@ -110,6 +111,20 @@ Choose how it's drawn at the top, and Scoot remembers:
 - What a phone sends over Wi-Fi arrives in your Downloads folder.
 
 If some files couldn't be copied, the progress note stays and lists them, with the reason for each.
+
+## Synced folders
+
+To keep a folder from the Mac on the phone, such as your music, choose **File > Synced Folders…** and then **Add Folder**. To put it
+further in, right-click a folder in All Files and choose **Sync a Mac Folder Here…**. Scoot sends it right away. After that, click
+**Sync** or **Sync All** whenever you want the phone to catch up. It doesn't happen by itself.
+
+- **One way only.** Files go from the Mac to the phone, and nothing comes back.
+- **Nothing on the phone is deleted or replaced.** A file you delete on the Mac stays on the phone. One you change on the Mac is sent
+  once more, next to the old one, with a number: `song 2.mp3`.
+- **What counts as new** is a file the phone doesn't have with that name and size. A change that leaves the size the same isn't
+  noticed.
+- **Each phone has its own list.** Taking a folder off it leaves the files on the phone.
+- The folder with the phone's backup can't be synced.
 
 ## Updating
 

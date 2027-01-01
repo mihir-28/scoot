@@ -685,6 +685,30 @@ func run() async throws {
     check(files.fileExists(atPath: phone.appending(path: "DCIM/Camera/Goa 001.jpg").path) && files.fileExists(atPath: phone.appending(path: "Pictures/Screenshots/Goa 002.jpg").path), "each in its own folder")
     await until("and aren’t backed up again") { browser.backup.counted && browser.backup.fresh.isEmpty }
     browser.show(.home)
+    // Keep a Mac folder on the phone.
+    let tunes = mac.appending(path: "Tunes")
+    try files.createDirectory(at: tunes.appending(path: "Live"), withIntermediateDirectories: true)
+    try "la".write(to: tunes.appending(path: "Live/la.mp3"), atomically: false, encoding: .utf8)
+    try files.createDirectory(at: phone.appending(path: "Music"), withIntermediateDirectories: true)
+    let kept = SyncedFolder(mac: tunes.path, storage: browser.storageID!, into: "Music")
+    browser.startSyncing(kept)
+    check(browser.isSyncing(kept), "a folder starts syncing when it's added")
+    await until("and gets to the phone") { browser.active.isEmpty && text(phone.appending(path: "Music/Tunes/Live/la.mp3")) == "la" }
+    try "di".write(to: tunes.appending(path: "di.mp3"), atomically: false, encoding: .utf8)
+    try files.removeItem(at: tunes.appending(path: "Live/la.mp3"))
+    browser.sendAllSynced()
+    await until("the next time, only what's new is sent") { browser.transfers.last?.headline == "Sent 1 new file from “Tunes”" }
+    check(tree(phone.appending(path: "Music")) == ["Tunes", "Tunes/Live", "Tunes/Live/la.mp3", "Tunes/di.mp3"], "and nothing is deleted")
+    browser.send(kept)
+    await until("or nothing at all") { browser.transfers.last?.headline == "“Tunes” has nothing new to send" }
+    check(Sync().folders(for: browser.device!.name) == [kept], "the list is remembered")
+    browser.sync.remove(kept, for: browser.device!.name)
+    browser.startSyncing(SyncedFolder(mac: vault.path, storage: browser.storageID!, into: "Music"))
+    check(browser.alert != nil && browser.syncedFolders.isEmpty && browser.active.isEmpty, "the backup itself can't be synced")
+    browser.alert = nil
+    browser.send(SyncedFolder(mac: mac.appending(path: "nowhere").path, storage: browser.storageID!, into: "Music"))
+    check(browser.alert != nil && browser.active.isEmpty, "nor a folder that isn't there")
+    browser.alert = nil
     // Folders of other things can come along, and keep their shape.
     try add("Documents/Work/plan.pdf", 70, "2026-01-07"); try add("Documents/Work/.old/scan.jpg", 80, "2026-01-07"); try add("Documents/other.txt", 5, "2026-01-07")
     browser.include("Documents/Work", true)
@@ -743,7 +767,7 @@ func run() async throws {
 
 Task { @MainActor in
     do { try await run() } catch { check(false, "\(error)") }
-    Backup.store.removeObject(forKey: "backupFolder"); Backup.store.removeObject(forKey: "backupFolders")
+    Backup.store.removeObject(forKey: "backupFolder"); Backup.store.removeObject(forKey: "backupFolders"); Backup.store.removeObject(forKey: "syncedFolders")
     print(failures == 0 ? "All passed" : "\(failures) failed")
     exit(failures == 0 ? 0 : 1)
 }

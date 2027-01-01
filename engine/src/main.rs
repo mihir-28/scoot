@@ -43,7 +43,15 @@ enum What {
         #[serde(default)]
         remove: bool,
     },
-    Put { storage: u64, parent: Option<u64>, paths: Vec<PathBuf>, #[serde(default)] skip: bool },
+    /// `into` is the path of the folder to put them in, for when its number isn't known.
+    Put {
+        storage: u64,
+        parent: Option<u64>,
+        into: Option<String>,
+        paths: Vec<PathBuf>,
+        #[serde(default)]
+        skip: bool,
+    },
     Mkdir { storage: u64, parent: Option<u64>, name: String },
     Rename { storage: u64, parent: Option<u64>, item: u64, name: String },
     RenameAll { storage: u64, items: Vec<files::NewName> },
@@ -79,8 +87,8 @@ async fn run(hub: &Arc<Hub>, req: &Request, cancel: &Cancel) -> Res<Value> {
             What::Get { storage, items, dest, skip, remove } => {
                 files::get(hub, &mut link, req.id, *storage, items, dest, *skip, *remove, cancel).await
             }
-            What::Put { storage, parent, paths, skip } => {
-                files::put(hub, &mut link, req.id, *storage, *parent, paths, *skip, cancel).await
+            What::Put { storage, parent, into, paths, skip } => {
+                files::put(hub, &mut link, req.id, *storage, *parent, into.as_deref(), paths, *skip, cancel).await
             }
             _ => unreachable!("only copies get here"),
         };

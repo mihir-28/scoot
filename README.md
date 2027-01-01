@@ -95,6 +95,11 @@ Narrow it down by kind, size or date, or use those alone to find the biggest fil
 
 <img src="docs/images/search.png" width="820" alt="Results for the word beach from all over the phone, with a column that says which folder each one is in">
 
+### Keep a Mac folder on the phone
+
+Music, maps, documents: choose a folder once under **File > Synced Folders…**, and one click sends whatever is new. It only adds, so
+nothing on the phone is deleted or replaced. [How it works](docs/guide.md#synced-folders)
+
 ### See what's filling it up
 
 Click the storage bar on the home screen. The bigger something is, the more space it takes. Click your way down to what's

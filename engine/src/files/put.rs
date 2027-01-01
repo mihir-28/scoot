@@ -30,6 +30,25 @@ async fn names_in(session: &Session, storage: &Storage, folder: Option<ObjectHan
     Ok(names)
 }
 
+/// What an earlier copy of this left on the phone. If something else had its name, that copy was given a
+/// number, and without looking for it a file that changed would be sent again each time.
+fn copied_before<'a>(here: &'a Names, path: &Path, name: &str, meta: &std::fs::Metadata) -> Option<&'a ObjectInfo> {
+    for n in 1.. {
+        let candidate = names::numbered(name, n);
+        let there = here.get(&candidate.to_lowercase())?;
+        // A numbered file that the Mac has as well is a copy of that one.
+        let own = n == 1 || path.with_file_name(&candidate).symlink_metadata().is_err();
+        if let Some(o) = there
+            && own
+            && o.is_folder() == meta.is_dir()
+            && (meta.is_dir() || o.size == meta.len())
+        {
+            return Some(o);
+        }
+    }
+    None
+}
+
 #[expect(clippy::too_many_arguments)]
 pub async fn put(
     hub: &Arc<Hub>,
@@ -37,12 +56,20 @@ pub async fn put(
     id: u64,
     storage: u64,
     parent: Option<u64>,
+    into: Option<&str>,
     paths: &[PathBuf],
     skip: bool,
     cancel: &Cancel,
 ) -> Res<Value> {
     let session = link.session()?;
     let (storage_id, storage) = (storage, session.storage(storage).await?);
+    let parent = match into {
+        None => parent,
+        Some(path) => match folder_at(&session, &storage, path, cancel).await? {
+            Some(folder) => folder.map(|f| f.0),
+            None => return Err(Fault::Said(format!("The folder “{path}” isn’t on the phone any more."))),
+        },
+    };
     let (mut folders, mut files, mut failed) = (Vec::<NewFolder>::new(), Vec::new(), Vec::new());
     let mut used = vec![names_in(&session, &storage, handle(parent), cancel).await?];
     let mut there = 0;
@@ -66,13 +93,16 @@ pub async fn put(
         }
         let here = &mut used[folder.map_or(0, |f| f + 1)];
         let name = names::for_phone(&original);
-        let old = here.get(&name.to_lowercase()).and_then(Option::as_ref).filter(|_| skip);
-        if meta.is_file() && old.is_some_and(|o| !o.is_folder() && o.size == meta.len()) {
+        let old = if skip { copied_before(here, &path, &name, &meta) } else { None };
+        if meta.is_file() && old.is_some() {
             there += 1;
             continue;
         }
-        let known = old.filter(|o| meta.is_dir() && o.is_folder()).map(|o| o.handle);
-        let name = if known.is_some() { name } else { names::unused(&name, |n| here.contains_key(&n.to_lowercase())) };
+        let known = old.map(|o| o.handle);
+        let name = match old {
+            Some(old) => old.filename.clone(),
+            None => names::unused(&name, |n| here.contains_key(&n.to_lowercase())),
+        };
         if known.is_none() {
             here.insert(name.to_lowercase(), None);
         }

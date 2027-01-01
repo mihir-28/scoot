@@ -22,7 +22,7 @@ automatic check off in **Settings**.
 
 | | Where |
 |---|---|
-| Settings | `~/Library/Preferences/local.scoot.app.plist` |
+| Settings, and which folders are synced | `~/Library/Preferences/local.scoot.app.plist` |
 | The list of what has been backed up | `.scoot-backup`, in the phone's folder inside your backup folder |
 | The plug-in setting, if you turned it on | `~/Library/LaunchAgents/local.scoot.arrival.plist` |
 | Previews and Quick Look copies | A temporary folder, removed when you quit |

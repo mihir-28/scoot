@@ -149,6 +149,9 @@ struct Home: View {
                     Row(title: entry.title, symbol: entry.symbol, count: browser.index.sizes[entry.item.id].map { $0.formatted(.byteCount(style: .file)) }) { browser.openShortcut(entry.item) }
                 }
                 Row(title: "All Files", symbol: "folder") { browser.show(.files) }
+                if !browser.syncedFolders.isEmpty {
+                    Row(title: "Synced Folders", symbol: "arrow.trianglehead.2.clockwise", count: browser.syncedFolders.count.formatted()) { browser.sync.isOpen = true }
+                }
             }
             .padding(.horizontal, -12)
             .padding(.top, 14)

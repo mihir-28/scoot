@@ -53,6 +53,8 @@ enum Topic: String, CaseIterable {
             - **Move to Mac…**, in the right-click menu, deletes each file from the phone once it’s safely on the Mac.
             ## To the phone
             - Drop files on the window. On the home screen they go to the phone’s Download folder. In **All Files** they go to the folder you’re in.
+            ## Keep a Mac folder on the phone
+            Choose **File > Synced Folders…** and add one, such as your music. Each time you click **Sync**, Scoot sends what’s new. Nothing on the phone is deleted or replaced, and nothing is copied back.
             ## Rename many files
             Select them and click **Rename**. Number them, replace part of their names or add to them. You see every new name before anything changes.
             ## While it copies

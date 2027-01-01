@@ -27,17 +27,16 @@ pub fn for_phone(name: &str) -> String {
 
 /// `photo.jpg`, then `photo 2.jpg`, `photo 3.jpg`, the way Finder keeps both.
 pub fn unused(name: &str, taken: impl Fn(&str) -> bool) -> String {
-    if !taken(name) {
-        return name.into();
-    }
+    (1..).map(|n| numbered(name, n)).find(|candidate| !taken(candidate)).expect("the counter never runs out")
+}
+
+/// The name for the nth file that wants this one. The first gets it as it is.
+pub fn numbered(name: &str, n: usize) -> String {
     let (stem, ext) = match name.rfind('.') {
         Some(i) if i > 0 => name.split_at(i),
         _ => (name, ""),
     };
-    (2..)
-        .map(|n| format!("{stem} {n}{ext}"))
-        .find(|candidate| !taken(candidate))
-        .expect("the counter never runs out")
+    if n == 1 { name.into() } else { format!("{stem} {n}{ext}") }
 }
 
 /// macOS bookkeeping files that have no use on a phone.

@@ -279,6 +279,41 @@ fn copying_again_can_skip_what_is_there() {
 }
 
 #[test]
+fn syncing_again_sends_only_what_is_new() {
+    let mut rig = Rig::new(|p| {
+        fs::create_dir_all(p.join("Music/Mine")).unwrap();
+        fs::write(p.join("Music/Mine/edited.mp3"), b"as it was").unwrap();
+        fs::write(p.join("Music/Mine/only here.mp3"), b"phone").unwrap();
+    });
+    let (mac, phone) = (rig.mac.path().join("Mine"), rig.phone.path().join("Music/Mine"));
+    fs::create_dir_all(mac.join("Album")).unwrap();
+    fs::write(mac.join("edited.mp3"), b"changed on the Mac").unwrap();
+    fs::write(mac.join("Album/a.mp3"), b"a").unwrap();
+    let sync = json!({"cmd": "put", "into": "music", "paths": [mac], "skip": true});
+    let counts = |r: Value| (r["copied"].as_u64().unwrap(), r["there"].as_u64().unwrap());
+    assert_eq!(counts(rig.done(sync.clone())), (2, 0));
+    assert_eq!(counts(rig.done(sync.clone())), (0, 2), "the changed one isn't sent again and again");
+    let all = ["Album", "Album/a.mp3", "edited 2.mp3", "edited.mp3", "only here.mp3"];
+    assert_eq!(tree(&phone), all);
+    assert_eq!(fs::read(phone.join("edited.mp3")).unwrap(), b"as it was", "nothing is replaced");
+    // Leaving the Mac is no reason to leave the phone.
+    fs::remove_file(mac.join("Album/a.mp3")).unwrap();
+    fs::write(mac.join("edited.mp3"), b"and changed once more").unwrap();
+    assert_eq!(counts(rig.done(sync)), (1, 0));
+    assert_eq!(tree(&phone), ["Album", "Album/a.mp3", "edited 2.mp3", "edited 3.mp3", "edited.mp3", "only here.mp3"]);
+    // Two files on the Mac with the same size stay two files.
+    fs::write(mac.join("x.mp3"), b"first").unwrap();
+    fs::write(phone.join("x.mp3"), b"something else").unwrap();
+    fs::write(mac.join("x 2.mp3"), b"other").unwrap();
+    fs::write(phone.join("x 2.mp3"), b"other").unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(counts(rig.done(json!({"cmd": "put", "into": "Music", "paths": [mac], "skip": true}))), (1, 2));
+    assert_eq!(fs::read(phone.join("x 3.mp3")).unwrap(), b"first");
+    let id = rig.ask(json!({"cmd": "put", "into": "Gone/Away", "paths": [mac], "skip": true}));
+    assert_eq!(rig.answer(id).0["type"], "error", "a missing folder isn't made up");
+}
+
+#[test]
 fn moving_deletes_only_what_arrived() {
     let fill = |p: &Path| {
         for name in ["Trip/Day 1/a.jpg", "Trip/Day 2/b.jpg", "Trip/Day 2/bad.jpg", "Whole/In/c.jpg", "Android/data/d.txt", "one.txt", "stays.txt"] {

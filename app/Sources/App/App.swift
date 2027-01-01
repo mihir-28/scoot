@@ -39,6 +39,7 @@ struct Commands: SwiftUI.Commands {
             Divider()
             Button("Back Up New Photos") { browser.backUp() }
                 .keys(.backUp).disabled(browser.place == nil || browser.backingUp || browser.backup.fresh.isEmpty)
+            Button("Synced Folders…") { browser.sync.isOpen = true }.disabled(browser.place == nil)
             Divider()
             Button(browser.current?.wantsPause == true ? "Resume Copying" : "Pause Copying") { if let t = browser.current { t.pause(!t.wantsPause) } }
                 .keys(.pause).disabled(browser.current?.canPause != true)

@@ -27,6 +27,7 @@ struct Window: View {
             .sheet(isPresented: .init { !browser.batch.isEmpty } set: { if !$0, browser.batchTask == nil { browser.batch = [] } }) {
                 RenameSheet(browser: browser, items: browser.batch)
             }
+            .sheet(isPresented: .init { browser.sync.isOpen && browser.place != nil } set: { browser.sync.isOpen = $0 }) { SyncSheet(browser: browser) }
             // Someone sending files is waiting for an answer, so that comes first.
             .sheet(isPresented: .init { browser.updater.showingNotes && browser.wireless.request == nil } set: { browser.updater.showingNotes = $0 }) {
                 Changelog(updater: browser.updater, busy: !browser.active.isEmpty) { browser.updater.showingNotes = false }

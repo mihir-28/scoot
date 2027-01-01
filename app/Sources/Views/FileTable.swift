@@ -301,6 +301,10 @@ extension Browser {
                 else if !kept.contains(where: { Backup.isInside(path, $0) }) { add("Include in Backup", "arrow.down.to.line") { self.include(path, true) } }
             }
             guard canWrite else { return }
+            if screen == .files, chosen.count == 1, first.folder {
+                let path = path(of: first)
+                add("Sync a Mac Folder Here…", "arrow.trianglehead.2.clockwise") { self.chooseSync(into: path) }
+            }
             add("Move to Mac…", "arrow.right.doc.on.clipboard") { self.moveToFolder() }
             menu.addItem(.separator())
             if chosen.count == 1, let rename { add("Rename", "pencil", rename) }

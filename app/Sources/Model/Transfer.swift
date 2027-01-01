@@ -9,6 +9,8 @@ import Observation
     let isBackup: Bool
     /// The originals are deleted from the phone as they arrive.
     let isMove: Bool
+    /// The folder being kept up to date, if that's what this is.
+    let synced: SyncedFolder?
     var state = State.active
     var bytes = 0
     var total = 0
@@ -45,11 +47,12 @@ import Observation
     @ObservationIgnored private var sample: (time: Date, bytes: Int)?
     @ObservationIgnored private var began: Date?
 
-    init(toMac: Bool, label: String, isBackup: Bool = false, isMove: Bool = false) {
+    init(toMac: Bool, label: String, isBackup: Bool = false, isMove: Bool = false, synced: SyncedFolder? = nil) {
         self.toMac = toMac
         self.label = label
         self.isBackup = isBackup
         self.isMove = isMove
+        self.synced = synced
     }
 
     var fraction: Double? { total > 0 ? min(1, Double(bytes) / Double(total)) : nil }

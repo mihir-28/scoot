@@ -37,6 +37,7 @@ import SwiftUI
     var pattern = Pattern.random()
     let backup = Backup()
     let index = Index()
+    let sync = Sync()
     let updater = Updater()
     let guide = Guide()
     let report = Report()
