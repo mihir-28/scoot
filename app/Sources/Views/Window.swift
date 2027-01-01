@@ -60,6 +60,10 @@ struct Window: View {
             Help(guide: browser.guide).transition(.opacity)
         } else if browser.place == nil || browser.screen == .home {
             Home(browser: browser).transition(.opacity)
+        } else if browser.screen == .files, browser.asMap, !browser.showsResults {
+            StorageMap(browser: browser)
+                .ignoresSafeArea(.container, edges: .bottom)
+                .overlay { overlay }
         } else if browser.screen == .files {
             FileTable(browser: browser)
                 .ignoresSafeArea(.container, edges: .bottom)
@@ -178,6 +182,11 @@ struct Window: View {
             .sharedBackgroundVisibility(browser.place == nil ? .hidden : .automatic)
         }
         if browser.canGoBack, browser.screen == .files, !browser.isCovered {
+            ToolbarItem {
+                Button(browser.asMap ? "Show as List" : "Show as Storage Map", systemImage: browser.asMap ? "list.bullet" : "square.split.2x2") { browser.asMap.toggle() }
+                    .help(browser.asMap ? "Show as a list" : "Show what takes up the most space")
+                    .disabled(browser.showsResults)
+            }
             ToolbarItem {
                 Menu {
                     Button("Add Files…", systemImage: "doc.badge.plus") { browser.addFiles() }

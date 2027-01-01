@@ -77,6 +77,7 @@ struct Commands: SwiftUI.Commands {
             Button("Photos") { browser.show(.photos) }.keys(.photos).disabled(browser.place == nil)
             Button("Videos") { browser.show(.videos) }.keys(.videos).disabled(browser.place == nil)
             Button("All Files") { browser.show(.files) }.keys(.allFiles).disabled(browser.place == nil)
+            Button("Storage Map") { browser.showMap() }.keys(.map).disabled(browser.place == nil)
             Divider()
             Button("Back") { browser.back() }.keys(.back).disabled(!browser.canGoBack)
             Button("Forward") { browser.goForward() }.keys(.forward).disabled(browser.forward.isEmpty || browser.isCovered)

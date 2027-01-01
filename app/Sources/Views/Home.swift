@@ -135,7 +135,12 @@ struct Home: View {
             Text(browser.device?.name ?? "")
                 .font(.system(size: 34, weight: .bold)).fontWidth(.expanded).tracking(-0.6)
                 .lineLimit(2).minimumScaleFactor(0.7)
-            if let storage = browser.storage { space(storage).padding(.top, 10) }
+            if let storage = browser.storage {
+                Button { browser.showMap() } label: { space(storage).contentShape(.rect) }
+                    .buttonStyle(.plain).padding(.top, 10)
+                    .help("See what takes up the space")
+                    .accessibilityHint("Shows what takes up the space")
+            }
             BackupButton(browser: browser).padding(.top, 18)
             VStack(spacing: 2) {
                 Row(title: "Photos", symbol: "photo.on.rectangle", count: count(browser.photos)) { browser.show(.photos) }
@@ -190,8 +195,13 @@ struct Home: View {
                 }
                 .frame(height: 6)
                 .accessibilityHidden(true)
-            Text("\(storage.free.formatted(style)) free of \(storage.total.formatted(style))")
-                .foregroundStyle(.secondary).monospacedDigit()
+            HStack {
+                Text("\(storage.free.formatted(style)) free of \(storage.total.formatted(style))")
+                    .foregroundStyle(.secondary).monospacedDigit()
+                Spacer()
+                Text("See what’s using it").font(.callout).foregroundStyle(.tint)
+            }
+            .lineLimit(1)
         }
     }
 

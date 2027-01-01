@@ -12,6 +12,11 @@ import SwiftUI
     private(set) var storageID: Int?
     private(set) var screen = Screen.home
     private(set) var path: [Folder] = []
+    /// The files are drawn as blocks of their size, rather than listed.
+    var asMap = false
+    var mapStyle = MapStyle(rawValue: Backup.store.string(forKey: "mapStyle") ?? "") ?? .blocks {
+        didSet { Backup.store.set(mapStyle.rawValue, forKey: "mapStyle") }
+    }
     /// How deep the path was when the file list was opened from the home screen.
     @ObservationIgnored private var entry = 0
     /// The phone's top folder, for the home screen's shortcuts.
@@ -117,7 +122,7 @@ import SwiftUI
         case .home: device?.name ?? "Scoot"
         case .photos: "Photos"
         case .videos: "Videos"
-        case .files: path.last?.name ?? "All Files"
+        case .files: path.last?.name ?? (asMap ? "Storage Map" : "All Files")
         }
     }
     var canWrite: Bool { place != nil && storage?.writable == true }
@@ -207,6 +212,7 @@ import SwiftUI
     func show(_ new: Screen) {
         uncover()
         screen = new
+        asMap = false
         album = nil
         filter = Filter()
         selection = []
@@ -215,8 +221,15 @@ import SwiftUI
         entry = 0
     }
 
+    /// What's taking up the phone's space, starting from the top.
+    func showMap() {
+        show(.files)
+        asMap = true
+    }
+
     func openShortcut(_ item: Item) {
         screen = .files
+        asMap = false
         path = [Folder(id: item.id, name: item.name)]
         forward = []
         entry = 1
@@ -363,6 +376,7 @@ import SwiftUI
         guard place != nil else { return }
         uncover()
         if screen != .files { show(.files) }
+        asMap = false
         isSearching = true
     }
 
@@ -376,6 +390,7 @@ import SwiftUI
         path = folder.map { index.chain(to: $0).map { Folder(id: $0.id, name: $0.name) } } ?? []
         entry = 0
         forward = []
+        asMap = false
         isSearching = false
         load()
     }
@@ -483,6 +498,8 @@ import SwiftUI
 
     func newFolder() {
         guard let place else { return }
+        // Its name is typed in the list.
+        asMap = false
         edit("mkdir", ["name": "New Folder", "parent": place.folder as Any? ?? NSNull()]) { [weak self] outcome in
             guard let self, let id = outcome.item, let name = outcome.name, self.place == place else { return }
             items = sorted(items + [Item(id: id, name: name, folder: true, size: 0, modified: Date().timeIntervalSince1970)])

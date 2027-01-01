@@ -127,6 +127,25 @@ func findsThings() async throws {
     check(all == 60_000 && Date().timeIntervalSince(again) < 1, "and filtered in \(Int(Date().timeIntervalSince(again) * 1000)) ms")
 }
 
+/// Blocks that are as big as what they stand for.
+func drawsTheMap() {
+    func item(_ id: Int, _ size: Int?) -> Item { Item(id: id, name: "\(id)", folder: size == nil, size: size ?? 0, modified: 0) }
+    let many = (1...300).map { item($0, $0 * $0) } + [item(900, nil), item(901, nil), item(902, 0)]
+    let shares = Treemap.shares(many, sizes: [900: 4_000_000])
+    check(shares[0].item?.id == 900 && shares[1].item?.id == 300 && shares.last?.item == nil && shares.count <= 41, "the biggest come first, and the small ones share a block")
+    check(shares.reduce(0) { $0 + $1.size } == 4_000_000 + (1...300).reduce(0) { $0 + $1 * $1 } && shares.reduce(0) { $0 + $1.count } == 301, "nothing is left out but what’s empty or unknown")
+    let whole = CGRect(x: 10, y: 20, width: 700, height: 400), blocks = Treemap.layout(shares.map { Double($0.size) }, in: whole)
+    let total = Double(shares.reduce(0) { $0 + $1.size })
+    check(zip(shares, blocks).allSatisfy { abs($1.width * $1.height / (700 * 400) - Double($0.size) / total) < 1e-6 }, "each block has its share of the room")
+    check(blocks.allSatisfy { whole.insetBy(dx: -0.01, dy: -0.01).contains($0) } && blocks.indices.allSatisfy { i in blocks[..<i].allSatisfy { let both = $0.intersection(blocks[i]); return both.isNull || both.width * both.height < 0.01 } }, "without leaving it or overlapping")
+    let round = Treemap.bubbles(shares.map { Double($0.size) }, in: whole)
+    check(round.allSatisfy { whole.insetBy(dx: -0.01, dy: -0.01).contains($0) } && round.indices.allSatisfy { i in round[..<i].allSatisfy { hypot($0.midX - round[i].midX, $0.midY - round[i].midY) >= ($0.width + round[i].width) / 2 - 0.01 } }, "bubbles fit, and none cover another")
+    check(zip(shares, round).allSatisfy { abs($1.width * $1.width / (round[0].width * round[0].width) - Double($0.size) / Double(shares[0].size)) < 1e-6 }, "and are as big as they should be")
+    let turns = Treemap.turns([1, 2, 1], from: 0.5, to: 1)
+    check(turns == [0.5...0.625, 0.625...0.875, 0.875...1] && Treemap.turns([0]) == [0...0], "the parts of a ring follow each other")
+    check(Treemap.layout([], in: whole).isEmpty && Treemap.layout([1, 2], in: .zero) == [.zero, .zero] && Treemap.shares([item(1, nil)], sizes: [:]).isEmpty, "and there may be nothing to draw")
+}
+
 /// Answers in place of the relay.
 nonisolated final class PretendRelay: URLProtocol {
     nonisolated(unsafe) static var bodies: [Data] = [], status = 201, answer = "{\"number\":12,\"url\":\"https://github.com/x/y/issues/12\"}"
@@ -397,6 +416,7 @@ func run() async throws {
     Backup.store = UserDefaults(suiteName: settings)!
     smallThings()
     try await findsThings()
+    drawsTheMap()
     try await updates()
     await reports()
     try files.createDirectory(at: phone.appending(path: "DCIM/Best"), withIntermediateDirectories: true)
@@ -516,8 +536,13 @@ func run() async throws {
     await until("reads the whole phone") { browser.index.stage == .ready }
     let dcim = browser.root.first { $0.name == "DCIM" }!
     check(browser.index.sizes[dcim.id] == 12, "and knows how big folders are")
+    browser.showMap()
+    check(browser.screen == .files && browser.asMap && Treemap.shares(browser.visible, sizes: browser.index.sizes).contains { $0.item?.name == "big.mov" }, "the map shows what’s big")
+    browser.open(dcim)
+    check(browser.asMap && browser.path.map(\.name) == ["DCIM"], "and goes into a folder")
+    browser.show(.home)
     browser.startSearch()
-    check(browser.screen == .files && browser.isSearching, "search opens from the home screen")
+    check(browser.screen == .files && browser.isSearching && !browser.asMap, "search opens from the home screen")
     browser.search = "b.JPG"
     await until("finds a photo in another folder") { browser.shown.map(\.name) == ["b.jpg"] }
     check(!browser.canEditFolder && browser.shown[0].path == "DCIM/Best", "and says where it is")

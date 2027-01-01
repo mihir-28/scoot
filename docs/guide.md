@@ -69,6 +69,20 @@ choose **Over 1 GB** to list the biggest files on the phone. **Clear** takes the
 
 Searching covers names, not what's inside files.
 
+**To see what takes up the space**, click the storage bar on the home screen, or press ⌘4. The bigger something
+is, the more space it takes. Click a folder to look inside and a file to select it. Right-click anything to move it to the Mac or
+delete it. Things too small to see are added up as one, which opens the list. Folders Scoot couldn't read completely are left out,
+and the line at the top says so.
+
+Choose how it's drawn at the top, and Scoot remembers:
+
+| | |
+|---|---|
+| Blocks | Fills the window, so it shows the most at once |
+| Bubbles | Circles, with the biggest in the middle |
+| Rings | This folder inside, and what its folders hold around it |
+| Bars | A list from big to small, with every name in full |
+
 ## Copying
 
 - One copy runs at a time and the others wait. Pause one with ⇧⌘P to let the next go first.
@@ -134,7 +148,7 @@ They're also in the app, under **Help > Keyboard Shortcuts**.
 
 | | |
 |---|---|
-| ⌘0 · ⌘1 · ⌘2 · ⌘3 | Home, Photos, Videos, All Files |
+| ⌘0 · ⌘1 · ⌘2 · ⌘3 · ⌘4 | Home, Photos, Videos, All Files, Storage Map |
 | ⌘[ · ⌘] | Back, forward |
 | ⌘↑ · ⌘↓ | Go up a folder, open the selected item |
 | ⌘F | Search the phone |

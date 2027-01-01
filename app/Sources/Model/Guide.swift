@@ -87,6 +87,9 @@ enum Topic: String, CaseIterable {
             - Words can match the folder too: `goa mp4` finds the videos in a folder called Goa 2024.
             - Choose a kind, size or date to narrow it down. These work without typing, so **Over 1 GB** lists the biggest files on the phone.
             - Right-click a result and choose **Show in Its Folder** to go there.
+            ## What takes up the space
+            Click the storage bar on the home screen, or choose **Go > Storage Map** (⌘4). The bigger something is, the more space it takes. Draw it as blocks, bubbles, rings or bars, whichever you like best. Click a folder to look inside. Right-click anything to move it to the Mac or delete it.
+            ## When something’s missing
             Scoot reads the whole phone in the background after you connect it. Until then, some results and folder sizes are missing.
             """
         case .shortcuts: ""

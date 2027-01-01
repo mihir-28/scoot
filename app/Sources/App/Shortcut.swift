@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Every key combination in the menus, in one place. The menus and the list in Help both come from here.
 enum Shortcut: String, CaseIterable {
-    case home = "Home", photos = "Photos", videos = "Videos", allFiles = "All Files"
+    case home = "Home", photos = "Photos", videos = "Videos", allFiles = "All Files", map = "Storage Map"
     case back = "Back", forward = "Forward", up = "Enclosing Folder", open = "Open"
     case find = "Find on Phone", refresh = "Refresh", hidden = "Show Hidden Files"
     case save = "Save to Downloads", saveTo = "Save To…", backUp = "Back Up New Photos", pause = "Pause Copying"
@@ -15,6 +15,7 @@ enum Shortcut: String, CaseIterable {
         case .photos: "1"
         case .videos: "2"
         case .allFiles: "3"
+        case .map: "4"
         case .back: "["
         case .forward: "]"
         case .up: .upArrow
@@ -61,6 +62,7 @@ enum Shortcut: String, CaseIterable {
     /// What it does, where the menu's own words need more.
     var explained: String {
         switch self {
+        case .map: "See what takes up the space"
         case .up: "Go up a folder"
         case .open: "Open the selected item"
         case .find: "Search the phone"
@@ -85,7 +87,7 @@ enum Shortcut: String, CaseIterable {
     static func rows(_ list: Shortcut...) -> [Row] { list.map { Row(caps: $0.caps, text: $0.explained) } }
     /// Everything, the way Help shows it. Keys that aren't in a menu are written out.
     static let sections = [
-        Section(title: "Get around", rows: rows(.home, .photos, .videos, .allFiles, .back, .forward, .up, .open)),
+        Section(title: "Get around", rows: rows(.home, .photos, .videos, .allFiles, .map, .back, .forward, .up, .open)),
         Section(title: "Look and find", rows: rows(.find) + [Row(caps: ["Space"], text: "Quick Look at the selected item")] + rows(.refresh, .hidden)),
         Section(title: "Select", rows: [
             Row(caps: ["⌘", "Click"], text: "Add one more, or take one out"), Row(caps: ["⇧", "Click"], text: "Everything up to there"),

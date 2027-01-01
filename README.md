@@ -95,6 +95,13 @@ Narrow it down by kind, size or date, or use those alone to find the biggest fil
 
 <img src="docs/images/search.png" width="820" alt="Results for the word beach from all over the phone, with a column that says which folder each one is in">
 
+### See what's filling it up
+
+Click the storage bar on the home screen. The bigger something is, the more space it takes. Click your way down to what's
+big, then move it to the Mac or delete it. Draw it as blocks, bubbles, rings or bars.
+
+<img src="docs/images/map.png" width="820" alt="The same phone drawn four ways: as blocks, bubbles, rings and bars, with the camera folder the biggest in each">
+
 ### And the small things
 
 - **Never overwrites.** Copy a folder again and Scoot can skip what's there, or keep both: a second `photo.jpg` becomes `photo 2.jpg`.
@@ -156,7 +163,7 @@ Version 0.3 can't update itself. Coming from there, use Homebrew or install the 
 
 | | |
 |---|---|
-| ⌘0 · ⌘1 · ⌘2 · ⌘3 | Home, Photos, Videos, All Files |
+| ⌘0 · ⌘1 · ⌘2 · ⌘3 · ⌘4 | Home, Photos, Videos, All Files, Storage Map |
 | ⌘F | Search the phone |
 | ⌘B | Back up new photos |
 | ⇧⌘P | Pause or resume copying |
