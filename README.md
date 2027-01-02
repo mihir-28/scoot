@@ -36,8 +36,8 @@ for the Mac. Scoot fills that gap, with three promises:
 - **It shows everything the phone shares**, hidden files included, and says so if anything couldn't be read.
 - **It doesn't freeze.** The part that talks to the phone runs on its own, so a stuck phone can't take the window with it.
 
-No account, no ads, no tracking. Your files go straight from the phone to your Mac. The only thing Scoot asks the internet
-is whether there's a newer version, and you can turn that off.
+No account, no ads, no tracking. Your files go straight from the phone to your Mac. Scoot goes online for two things only: to ask
+whether there's a newer version, which you can turn off, and to send feedback when you write some. [What's sent](docs/privacy.md)
 
 ## Features
 
@@ -46,7 +46,7 @@ is whether there's a newer version, and you can turn that off.
 The photos in your phone's camera, picture, download and WhatsApp folders, grouped by month and sorted into the albums you
 know: Camera, WhatsApp, Screenshots and the ones you made yourself. Tick a few, and what you can do with them appears right there.
 
-<img src="docs/images/photos.png" width="820" alt="A grid of photos with four selected, and a bar offering Save to Downloads, Save To and Delete">
+<img src="docs/images/photos.png" width="820" alt="A grid of photos with four selected, and a bar offering Save to Downloads, Save To, Rename and Delete">
 
 Dozens of albums? **More** lists them all, with a search box once there are more than ten.
 
@@ -93,29 +93,47 @@ Press ⌘F anywhere and type. Scoot searches the whole phone as you type, or onl
 thing is. Capitals and accents don't matter, and words can match the folder too: `goa mp4` finds the videos in *Goa 2024*.
 Narrow it down by kind, size or date, or use those alone to find the biggest files.
 
-<img src="docs/images/search.png" width="820" alt="Results for the word beach from all over the phone, with a column that says which folder each one is in">
+<img src="docs/images/search.png" width="820" alt="Results for the word beach from all over the phone, with a column that says which folder each one is in, and menus to narrow it down">
+
+### See what's filling it up
+
+Click the storage bar on the home screen. The bigger something is, the more space it takes. Click your way down to what's
+big, then move it to the Mac or delete it.
+
+<img src="docs/images/map.png" width="820" alt="The phone's storage drawn as blocks: the camera folder is the biggest, then movies, apps and music">
+
+Blocks not your thing? Draw it as rings, bubbles or bars instead.
+
+<img src="docs/images/map-rings.png" width="408" alt="The same storage as rings, with what each folder holds around the outside"> <img src="docs/images/map-bubbles.png" width="408" alt="The same storage as bubbles, one for each folder">
+
+### Rename many files at once
+
+`IMG_2073.jpg` and the rest become `Goa 2024 001.jpg`, in the order you took them. You can also replace part of the names, or add
+something before or after. You see every new name before anything changes, and a name that's taken is never used.
+
+<img src="docs/images/rename.png" width="820" alt="A panel renaming 24 photos, listing each old name next to its new one">
 
 ### Keep a Mac folder on the phone
 
 Music, maps, documents: choose a folder once under **File > Synced Folders…**, and one click sends whatever is new. It only adds, so
 nothing on the phone is deleted or replaced. [How it works](docs/guide.md#synced-folders)
 
-### See what's filling it up
+<img src="docs/images/sync.png" width="820" alt="A list of three Mac folders and where each one goes on the phone, with a Sync button for each">
 
-Click the storage bar on the home screen. The bigger something is, the more space it takes. Click your way down to what's
-big, then move it to the Mac or delete it. Draw it as blocks, bubbles, rings or bars.
+### Tell us what's missing
 
-<img src="docs/images/map.png" width="820" alt="The same phone drawn four ways: as blocks, bubbles, rings and bars, with the camera folder the biggest in each">
+Press ⇧⌘I on any page to report a problem or suggest an idea. You don't need an account. Add a picture of Scoot's window if it helps,
+and black out anything private first. Feedback is public, but your email, if you leave one, isn't.
+
+<img src="docs/images/feedback.png" width="820" alt="The feedback page, with a problem described and a picture of Scoot's window added, part of it blacked out">
 
 ### And the small things
 
 - **Never overwrites.** Copy a folder again and Scoot can skip what's there, or keep both: a second `photo.jpg` becomes `photo 2.jpg`.
 - **Move to Mac** frees up the phone: each file is deleted from it only once it's safely on the Mac.
-- **Rename many files at once.** `IMG_2043.jpg` and the rest become `Goa 2024 001.jpg`, and you see every name before anything changes.
 - **No half-finished files.** A file gets its name only once all of it has arrived.
 - **Files over 4 GB** work.
 - **Keep browsing** while something is copying, or **pause** it and let a quicker copy go first.
-- **Tell us from inside the app** what's wrong or missing, with ⇧⌘I. No account needed.
 - **Updates itself** when you say so. Scoot looks for a new version whenever you open it.
 - **Open by itself** when you plug in a phone, if you turn that on.
 - **Light and dark**, with an icon that follows your Mac's icon style: light, dark, clear or tinted. VoiceOver labels, and respect for Reduce Motion and Reduce Transparency.
